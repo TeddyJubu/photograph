@@ -12,6 +12,7 @@ declare const legacy: {
   }>
   makeRawPhoto(raw: RawSource, w: number, h: number, origW: number): Photo
   makePhoto(bitmap: ImageBitmap, w: number, h: number): Photo
+  subjectMask(img: unknown): { raster: Uint8Array }
   newP(): Recipe
   makePipe(): unknown
   renderGL(pipe: unknown, img: unknown, p: Recipe, w: number, h: number, options: { scale: number }): Uint8Array
@@ -94,8 +95,12 @@ export async function compare(data: string, force?: '8bit') {
         }
         equal('oriented sensor size', ref.size, [dec.origW, dec.origH])
         if (!long && !eightBit) {
+          const subject = legacy.subjectMask(photo.img).raster
+          equal('RAW subject', subject, session.detectMask('subject').raster)
           const expected = legacy.renderGL(pipe, photo.img, p, w, h, { scale: 1 })
           await restore(canvas)
+          equal('restored RAW subject', subject, session.detectMask('subject').raster)
+          if (!session.rawActive) throw new Error('Mask analysis did not restore the sensor source')
           equal('restored sensor upload', expected, session.renderGL(w, h))
           if (!session.rawActive) throw new Error('Restoration substituted the bitmap')
           renders++

@@ -95,4 +95,26 @@ WebKit compares the DNG sensor samples, fit and edited output with the legacy
 decoder. Synthetic sensor frames cover EXIF orientations 1-8, downsampling
 and highlight recovery. These tests do not measure full-size camera RAW
 memory use or cold launch time. The viewer still uses the display-only path.
-Automatic mask generation, frames, text and tiled export are not covered yet.
+
+### Automatic masks
+
+`session.detectMask('sky' | 'subject' | 'skin')` returns coverage and a fresh
+768 x 768 raster without changing the recipe. It reads the uncropped WebGL
+source, including the developed sensor texture when RAW is active. Detection
+and edge refinement run locally without a model download or network request.
+
+`session.addAutoMask(kind)` appends a mask or returns `null` if the selection
+is too small or the recipe already has ten masks. `background` uses the
+inverted subject with blur set to 55. Skin always becomes a refined brush;
+pass `{ refine: true }` for the same editable result with sky or subject.
+`setMaskEdge(mask, shift, feather)` recalculates from the original mask base.
+
+`session.selectObject(u, v)` takes normalized **output** coordinates and
+accounts for crop and rotation. For multiple seeds or boxes, `growRegion`
+takes normalized **source** coordinates. Both use a top-left origin.
+
+WebKit compares the generated masks, region grids and edited RGBA output
+against the legacy editor in both GPU modes. Fixtures include a synthetic
+scene, a flat rejection case and the tracked portrait WebP. The RAW test
+also checks subject detection after context restoration. These are engine
+APIs, not viewer controls. Frames, text and tiled export remain unported.

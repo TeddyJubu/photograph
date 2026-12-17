@@ -7,6 +7,13 @@ const legacyUrl = 'http://legacy.test/'
 // Expose the legacy closure without running boot(): no UI, library, sample or network jobs.
 const exposeLegacy = `window.legacy = {
   newP, LOOKS, S, GL, cpuRender, decodeRaw,
+  newMask, skyMask, subjectMask, skinMask, refineRaster, growRegion, upsampleMask, applyEdge,
+  objectRaster(img, geo, u, v) {
+    const [x, y] = m3ap(geoMatrix(img, geo), u, v);
+    const r = growRegion(img, [[clamp(x, 0, 1), clamp(y, 0, 1)]], [], null);
+    if (r.cover < 0.004 || r.cover > 0.92) return null;
+    return refineRaster(img, upsampleMask(r.q, r.w, r.h));
+  },
   get mode() { return E.mode; },
   get float() { return E.float; },
   get maxTex() { return E.maxTex; },
