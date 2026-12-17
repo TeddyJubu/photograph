@@ -1,11 +1,13 @@
 import { ToneLut } from '../math/color'
 import { newRecipe } from '../model/recipe'
+import type { RawSource } from '../raw/source'
 import { cpuRender } from './fallback2d'
 import { createPipeline, type ViewOptions } from './pipeline'
 import { buildUniforms, type RenderOptions } from './uniforms'
 
 export type Source = {
   readonly bitmap: CanvasImageSource
+  readonly raw?: RawSource
   readonly w: number
   readonly h: number
   readonly origW?: number
@@ -28,6 +30,10 @@ export class EngineSession {
 
   get glMode() {
     return this.pipeline?.mode
+  }
+
+  get rawActive() {
+    return this.pipeline?.rawActive ?? false
   }
 
   private onLost = (event: Event) => {
@@ -57,7 +63,7 @@ export class EngineSession {
     const lut = this.lut.build(u._e, stats?.p50)
     const masks = this.recipe.masks.slice(0, u.nm).map(mask => mask.raster)
     try {
-      return this.pipeline.render(bitmap, u, lut, masks, width, height)
+      return this.pipeline.render(bitmap, u, lut, masks, width, height, this.source.raw)
     } catch (error) {
       // A failed resize can leave a partially allocated pyramid. Never reuse it.
       this.pipeline.dispose()

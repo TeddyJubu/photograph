@@ -9,18 +9,20 @@
 // so readPixels row 0 is the top row and render() returns top-first RGBA8.
 // Only the on-screen view() pass flips Y (VS_VIEW), matching legacy.
 //
-// Scope: full stage-0 render for bitmap (TexImageSource) inputs — geometry,
-// noise reduction, blur pyramid, develop, sharpen, bloom, finish, LUT and
-// mask upload, final RGBA8 readback — plus the on-screen view pass.
-// Not ported: RAW upload (sourceFromRaw / FS_RAWDEV), procedural demo scenes,
-// tiled / shared / incremental stages, and the small-scope readback helper.
+// Scope: full stage-0 render for bitmap (TexImageSource) and RAW (RawSource,
+// gl16 only) inputs — geometry, noise reduction, blur pyramid, develop,
+// sharpen, bloom, finish, LUT and mask upload, final RGBA8 readback — plus the
+// on-screen view pass.
+// Not ported: procedural demo scenes, tiled / shared / incremental stages, and
+// the small-scope readback helper.
 import { transmission } from '../analysis/transmission'
 import { LUT_N } from '../math/color'
 import { MAX_MASKS } from '../model/recipe'
+import type { RawSource } from '../raw/source'
 import type { Uniforms } from './uniforms'
 import {
-  ENC8_DEFS, FLOAT_DEFS, FS_BRIGHT, FS_COPY, FS_DEV, FS_DOWN, FS_FIN, FS_GAUSS, FS_GEOM, FS_NR, FS_UP,
-  FS_VIEW, VS, VS_VIEW, assembleFragment,
+  ENC8_DEFS, FLOAT_DEFS, FS_BRIGHT, FS_COPY, FS_DEV, FS_DOWN, FS_FIN, FS_GAUSS, FS_GEOM, FS_NR, FS_RAWDEV,
+  FS_UP, FS_VIEW, VS, VS_VIEW, assembleFragment,
 } from './shaders'
 
 /** Raster mask layers are MASK_RES^2 over source uv (legacy index.html:1179). */
@@ -67,6 +69,8 @@ export interface Pipeline {
   readonly mode: PipelineMode
   /** GL MAX_TEXTURE_SIZE of the pipeline's context. */
   readonly maxTex: number
+  /** True only when the last render used a RAW-developed source, false for bitmap. */
+  readonly rawActive: boolean
   /**
    * Full stage-0 render of `bitmap` into an offscreen target of width x height.
    * Returns top-first RGBA8 pixels (length width * height * 4), matching the
@@ -77,7 +81,9 @@ export interface Pipeline {
    * same reference for repeated renders. `lut` is LUT_N*2*4 floats (row 0
    * user curves, row 1 look curves) and is uploaded on every call. `masks[i]`
    * is a MASK_RES*MASK_RES R8 layer uploaded to TEXTURE_2D_ARRAY layer i;
-   * undefined layers are left untouched.
+   * undefined layers are left untouched. In gl16 mode `raw` is developed
+   * through FS_RAWDEV into a uniforms.srcW x uniforms.srcH float source;
+   * oversized or failed RAW uploads fall back to `bitmap`. gl8 ignores `raw`.
    */
   render(
     bitmap: TexImageSource,
@@ -86,6 +92,7 @@ export interface Pipeline {
     masks: readonly (Uint8Array | undefined)[],
     width: number,
     height: number,
+    raw?: RawSource,
   ): Uint8Array
   /** Draw the last rendered frame to the canvas (screen pass, VS_VIEW flips Y). */
   view(rect: readonly [number, number, number, number], v?: ViewOptions): void
@@ -114,6 +121,7 @@ interface Programs {
   readonly bright: Prog
   readonly up: Prog
   readonly dev: Prog
+  readonly rawdev: Prog
   readonly fin: Prog
   readonly view: Prog
 }
@@ -150,6 +158,10 @@ class GlPipeline implements Pipeline {
   readonly mode: PipelineMode
   readonly maxTex: number
 
+  get rawActive(): boolean {
+    return this.srcRaw !== null
+  }
+
   private readonly canvas: HTMLCanvasElement
   private readonly gl: WebGL2RenderingContext
   private readonly floatMode: boolean
@@ -166,6 +178,9 @@ class GlPipeline implements Pipeline {
   }
   private srcTex: WebGLTexture | null = null
   private srcBitmap: TexImageSource | null = null
+  private srcRaw: RawSource | null = null
+  private rawOutW = 0
+  private rawOutH = 0
   private cur: Prog | null = null
   private transmissionReady = false
   private disposed = false
@@ -232,6 +247,7 @@ class GlPipeline implements Pipeline {
       bright: mk(FS_BRIGHT),
       up: mk(FS_UP),
       dev: mk(FS_DEV),
+      rawdev: mk(FS_RAWDEV),
       fin: mk(FS_FIN),
       view: mk(FS_VIEW, VS_VIEW),
     }
@@ -309,7 +325,10 @@ class GlPipeline implements Pipeline {
     const fl = kind === 'f' && this.floatMode
     const tex = this.tex2d(w, h, fl ? gl.RGBA16F : gl.RGBA8, gl.RGBA, fl ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, gl.LINEAR)
     const fbo = gl.createFramebuffer()
-    if (!fbo) throw new Error('Photograph: createFramebuffer failed.')
+    if (!fbo) {
+      gl.deleteTexture(tex)
+      throw new Error('Photograph: createFramebuffer failed.')
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
@@ -457,17 +476,9 @@ class GlPipeline implements Pipeline {
 
   // ---- uploads (legacy sourceFrom/setLut/setMaskLayer, 1693-1698, 1787-1800) --
 
-  private uploadSource(bitmap: TexImageSource): void {
-    if (this.srcTex && this.srcBitmap === bitmap) return
+  // Legacy srcParams (index.html:1713-1718); caller binds the target texture.
+  private srcParams(): void {
     const gl = this.gl
-    if (this.srcTex) gl.deleteTexture(this.srcTex)
-    const t = gl.createTexture()
-    if (!t) throw new Error('Photograph: createTexture failed.')
-    gl.bindTexture(gl.TEXTURE_2D, t)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap)
-    // legacy srcParams (1713-1718)
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -475,9 +486,86 @@ class GlPipeline implements Pipeline {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     const af = gl.getExtension('EXT_texture_filter_anisotropic')
     if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, 4)
+  }
+
+  private uploadSource(bitmap: TexImageSource): void {
+    if (this.srcTex && this.srcBitmap === bitmap) return
+    const gl = this.gl
+    if (this.srcTex) gl.deleteTexture(this.srcTex)
+    this.srcTex = null
+    this.srcBitmap = null
+    this.srcRaw = null
+    const t = gl.createTexture()
+    if (!t) throw new Error('Photograph: createTexture failed.')
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap)
+    this.srcParams()
     this.srcTex = t
     this.srcBitmap = bitmap
     this.transmissionReady = false
+  }
+
+  // Legacy E.sourceFromRaw (index.html:1701-1712). Returns false, leaving any
+  // previous source intact, when the RAW source is invalid, oversized, or the
+  // GPU rejects the upload; temporary resources are freed on every path.
+  private uploadRaw(raw: RawSource, outW: number, outH: number): boolean {
+    const gl = this.gl
+    if (this.srcRaw === raw && this.srcTex && this.rawOutW === outW && this.rawOutH === outH) return true
+    const sw = raw.w
+    const sh = raw.h
+    if (!Number.isInteger(sw) || !Number.isInteger(sh) || sw < 1 || sh < 1) return false
+    if (!Number.isInteger(outW) || !Number.isInteger(outH) || outW < 1 || outH < 1) return false
+    if (sw > this.maxTex || sh > this.maxTex || outW > this.maxTex || outH > this.maxTex) return false
+    if (!(raw.data instanceof Uint16Array) || raw.data.length !== sw * sh * 3) return false
+    if (!(raw.curve instanceof Float32Array) || raw.curve.length !== 256) return false
+    const r0 = raw.range[0]
+    const r1 = raw.range[1]
+    if (!Number.isFinite(r0) || !Number.isFinite(r1) || r1 <= r0) return false
+
+    const prevAlign = gl.getParameter(gl.UNPACK_ALIGNMENT) as number
+    let rt: WebGLTexture | null = null
+    let ct: WebGLTexture | null = null
+    let T: Target | null = null
+    try {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      rt = this.tex2d(sw, sh, gl.RGB16F, gl.RGB, gl.HALF_FLOAT, gl.LINEAR, raw.data)
+      ct = this.tex2d(256, 1, gl.R16F, gl.RED, gl.FLOAT, gl.LINEAR, raw.curve)
+      if (gl.getError() !== gl.NO_ERROR) return false
+      T = this.target(outW, outH, 'f')
+      this.use(this.progs.rawdev)
+      this.bind(T)
+      this.tex('uRaw', 0, rt)
+      this.tex('uCurve', 1, ct)
+      this.f2('uCR', r0, r1)
+      this.f2('uRPx', 1 / sw, 1 / sh)
+      this.f1('uTaps', Math.max(sw, sh) > Math.max(outW, outH) * 1.25 ? 1 : 0)
+      this.i1('uOri', raw.orient || 1)
+      this.draw()
+      if (gl.getError() !== gl.NO_ERROR) return false
+      gl.bindTexture(gl.TEXTURE_2D, T.tex)
+      this.srcParams()
+      if (gl.getError() !== gl.NO_ERROR) return false
+      if (this.srcTex) gl.deleteTexture(this.srcTex)
+      this.srcTex = T.tex
+      this.srcRaw = raw
+      this.srcBitmap = null
+      this.rawOutW = outW
+      this.rawOutH = outH
+      this.transmissionReady = false
+      return true
+    } finally {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign)
+      if (rt) gl.deleteTexture(rt)
+      if (ct) gl.deleteTexture(ct)
+      if (T) {
+        gl.deleteFramebuffer(T.fbo)
+        if (T.tex !== this.srcTex) gl.deleteTexture(T.tex)
+      }
+    }
   }
 
   // Legacy readSource + ensureTrans. Dehaze samples the uncropped sRGB proxy,
@@ -537,6 +625,7 @@ class GlPipeline implements Pipeline {
     masks: readonly (Uint8Array | undefined)[],
     width: number,
     height: number,
+    raw?: RawSource,
   ): Uint8Array {
     this.assertUsable()
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
@@ -566,7 +655,22 @@ class GlPipeline implements Pipeline {
     const lens = u.lens ?? [0, 0, 0, 0]
     const ns = u.ns ?? 0
 
-    this.uploadSource(bitmap)
+    // RAW first in gl16 (legacy sourceOfDecoded, index.html:4140-4145); the
+    // developed source covers uniforms.srcW x srcH, which the parent limits.
+    let usedRaw = false
+    if (raw && this.mode === 'gl16') {
+      try {
+        usedRaw = this.uploadRaw(raw, u.srcW, u.srcH)
+      } catch {
+        usedRaw = false
+      }
+      if (!usedRaw) {
+        // Discard errors from the rejected upload before trying the bitmap.
+        while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) { /* drain */ }
+        this.assertUsable()
+      }
+    }
+    if (!usedRaw) this.uploadSource(bitmap)
     const srcTex = this.srcTex
     if (!srcTex) throw new Error('Photograph: source upload failed.')
     if (u.hasTrans) this.ensureTransmission(srcTex, u)
@@ -672,7 +776,7 @@ class GlPipeline implements Pipeline {
     this.f2('uPxC', 1 / c.w, 1 / c.h)
     this.m3('uH', u.H)
     this.f1('uSrcAspect', u.srcAspect)
-    this.f1('uHi', 1) // bitmap sources are display-referred, not RAW (legacy p.hdr ? 64 : 1)
+    this.f1('uHi', usedRaw ? 64 : 1) // RAW sources stay above display white (legacy p.hdr ? 64 : 1)
     this.f4('uLight', u.light)
     this.f3('uWB', u.wb)
     this.f4('uDetail', u.detail)
@@ -877,6 +981,7 @@ class GlPipeline implements Pipeline {
       gl.deleteTexture(this.srcTex)
       this.srcTex = null
       this.srcBitmap = null
+      this.srcRaw = null
     }
     gl.deleteTexture(this.lutTex)
     gl.deleteTexture(this.maskTex)

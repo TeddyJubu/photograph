@@ -3,8 +3,8 @@
 // 1184-1591) — port, not rewrite. The legacy template-literal substitutions
 // are baked in exactly as the legacy runtime rendered them:
 //   MAXM = 10, W2 = 25.0, PIV = 0.21716, LN = 1024.
-// RAW source upload is separate from this bitmap pipeline.
 export { default as FS_COPY } from './shaders/fs-copy.glsl?raw'
+export { default as FS_RAWDEV } from './shaders/fs-rawdev.glsl?raw'
 import common from './shaders/common.glsl?raw'
 import vs from './shaders/vs.glsl?raw'
 import vsView from './shaders/vs-view.glsl?raw'
