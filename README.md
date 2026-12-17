@@ -57,12 +57,11 @@ dependencies and WebKit, the tests need no internet connection.
 `tests/parity/` exposes the original render functions in a memory-only copy
 of the root `index.html` instead of booting its UI. WebKit runs that code
 and a separate Vite bundle of the TypeScript port on the same source pixels.
-The fixtures use a tracked WebP thumbnail and a generated color ramp, not
-local JPEGs. Failures report the case, first differing byte, maximum error
-and RMSE.
+The fixtures use a tracked WebP thumbnail, generated ramps and the synthetic
+DNG, not local JPEGs. Pixel comparisons require every RGBA byte to match.
 
-`EngineSession` borrows one immutable decoded bitmap and owns its recipe, tone
-LUT and GPU resources. `render2D` runs the reduced Canvas fallback; its tests
+`EngineSession` borrows a bitmap and optional scene-linear RAW buffer and owns
+its recipe, tone LUT and GPU resources. `render2D` runs the reduced Canvas fallback; its tests
 seed grain and compare both before and after frames. `renderGL` runs a full
 offscreen WebGL2 pass and returns top-row-first RGBA8 bytes, like `readFinal`.
 Offscreen `v = 0` is the top; only the screen vertex shader flips Y. Alpha
@@ -77,5 +76,23 @@ perspective, lens corrections, noise reduction, sharpening, masks, heal/clone,
 finishing effects, resize and interleaved sessions. Exact matches in the same
 WebKit runtime do not guarantee identical rounding across GPU drivers.
 
-This is an engine test path, not a replacement for the viewer. RAW development,
-automatic mask generation, frames, text and tiled export are not covered yet.
+### RAW development
+
+`developRaw(bytes, signal, { maxTex, long, eightBit })` uses a single local
+FlashRaw worker. It transfers the input buffer, so pass a copy if you need
+the bytes again. `long` requests a working size; omit it for full resolution
+within the texture limit. Set `eightBit: true` for a display-only decode.
+Otherwise the decoder fits a base curve to the camera rendering and checks
+it against held-out samples. Failed fits fall back to the display bitmap.
+
+Pass `sourceOfDecoded(decoded, limit)` to `EngineSession`. In `gl16`, an
+accepted fit preserves highlight detail above white. Check `session.rawActive`
+after rendering: `gl8` and failed sensor uploads use the bitmap instead.
+Keep both inputs alive for context restoration and close `decoded.bitmap`
+after disposing the last session.
+
+WebKit compares the DNG sensor samples, fit and edited output with the legacy
+decoder. Synthetic sensor frames cover EXIF orientations 1-8, downsampling
+and highlight recovery. These tests do not measure full-size camera RAW
+memory use or cold launch time. The viewer still uses the display-only path.
+Automatic mask generation, frames, text and tiled export are not covered yet.

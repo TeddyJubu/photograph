@@ -6,9 +6,17 @@ const legacyUrl = 'http://legacy.test/'
 
 // Expose the legacy closure without running boot(): no UI, library, sample or network jobs.
 const exposeLegacy = `window.legacy = {
-  newP, LOOKS, S, GL, cpuRender,
+  newP, LOOKS, S, GL, cpuRender, decodeRaw,
   get mode() { return E.mode; },
   get float() { return E.float; },
+  get maxTex() { return E.maxTex; },
+  makeRawPhoto(raw, w, h, origW = w) {
+    const img = makeImage({ name: 'RAW parity', w, h, origW });
+    img.src = E.sourceFromRaw(raw.data, raw.w, raw.h, raw.curve, raw.range, w, h, raw.orient);
+    if (!img.src || !img.src.hdr) throw new Error('Legacy engine did not upload a float RAW');
+    setProxy(img);
+    return { img, stats: { p50: img.stats.p50, air: Array.from(img.stats.air) } };
+  },
   makePhoto(canvas, w, h, statsOverride) {
     const img = makeImage({ name: 'Parity', kind: 'user', w, h, bitmap: canvas });
     img.src = E.sourceFrom(canvas, w, h);
@@ -44,11 +52,13 @@ function legacyReferenceHtml() {
     .replace(/^boot\(\);$/m, exposeLegacy)
 }
 
-export async function openLegacy(page: Page, force?: '2d' | '8bit') {
+export async function openLegacy(page: Page, force?: '2d' | '8bit', withDecoder = false) {
+  const root = withDecoder ? 'http://127.0.0.1:1421/' : legacyUrl
   const blocked: string[] = []
   await page.route('**/*', route => {
     const url = route.request().url()
-    if (url === legacyUrl) return route.fulfill({ contentType: 'text/html', body: legacyReferenceHtml() })
+    if (url === root) return route.fulfill({ contentType: 'text/html', body: legacyReferenceHtml() })
+    if (withDecoder && url.startsWith(root + 'lib/flashraw/')) return route.continue()
     blocked.push(url)
     return route.abort()
   })
@@ -56,7 +66,7 @@ export async function openLegacy(page: Page, force?: '2d' | '8bit') {
     if (value) localStorage.setItem('lumens.force', JSON.stringify(value))
     else localStorage.removeItem('lumens.force')
   }, force ?? null)
-  await page.goto(legacyUrl)
+  await page.goto(root)
   return { blocked }
 }
 
