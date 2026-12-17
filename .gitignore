@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Node / Vite (future Phase 1 scaffold)
+node_modules/
+dist/
+*.local
+.pnpm-store/
+
+# Tauri (future)
+src-tauri/target/
+src-tauri/gen/
+
+# Env & secrets — never commit keys
+.env
+.env.*
+
+# Editors
+.vscode/
+.idea/
