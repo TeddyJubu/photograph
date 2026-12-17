@@ -1,6 +1,6 @@
 # Photograph
 
-Photograph is a local macOS photo viewer and the first stage of the editor
+Photograph is a local, non-destructive macOS photo editor following the
 [build plan](plan.md). The original editor is still available at the repository
 root. Vite uses `src/index.html` instead, so the legacy editor and its decoder
 remain the reference for the engine port.
@@ -22,14 +22,28 @@ and notarization are not configured.
 
 Open a sample, drop photos into the window, paste, or use Command-O.
 Left/right arrows step through a selection, D toggles the darkroom mat,
-and Escape returns home. Files are read on demand. Nothing is saved or uploaded.
+and Escape returns home. Files are read on demand. Use Enhance or Three
+Versions to start, then refine Looks, Light, Color, Crop and Finish. Drag on
+a photo with a look applied to change strength horizontally or mood vertically.
+Hold Compare, Space or `\` to see the original grade through the current
+crop. Use Pro for local masks, retouching and color controls. Command-Z and
+Shift-Command-Z move through history. Command-E opens Export.
+
+Edits, ratings and thumbnails are stored locally. The desktop library keeps
+paths, not copies of imported files. Reopen an original with the system picker
+if the OS requires permission after a restart. Save sidecar writes a portable
+`.vignette.json` beside an authorized original only on request. Opening a photo
+uses the library first, then an adjacent sidecar. Browser imports may store
+the original in IndexedDB. Same-origin `safelight` and `lumens` libraries are
+read non-destructively, retaining the original databases for photo bytes.
+Do not clear site data if the browser holds your only copy.
 
 The UI uses [UI SDK for React](https://ui-sdk.dev/docs/react/components).
 The native [dialog](https://v2.tauri.app/plugin/dialog/) and
 [file system](https://v2.tauri.app/plugin/file-system/) plugins handle local reads.
 Vite stages the bundled FlashRaw worker and SIMD binary from `lib/flashraw`
-into `public/lib/flashraw` automatically. The viewer uses the legacy RGBA8
-display path. The Phase 2 engine is not wired into the viewer yet.
+into `public/lib/flashraw` automatically. Preview and export use separate
+engine sessions. Accepted RAW fits use scene-linear data on capable GPUs.
 
 ## Verify
 
@@ -94,7 +108,7 @@ after disposing the last session.
 WebKit compares the DNG sensor samples, fit and edited output with the legacy
 decoder. Synthetic sensor frames cover EXIF orientations 1-8, downsampling
 and highlight recovery. These tests do not measure full-size camera RAW
-memory use or cold launch time. The viewer still uses the display-only path.
+memory use or cold launch time.
 
 ### Automatic masks
 
@@ -116,8 +130,7 @@ takes normalized **source** coordinates. Both use a top-left origin.
 WebKit compares the generated masks, region grids and edited RGBA output
 against the legacy editor in both GPU modes. Fixtures include a synthetic
 scene, a flat rejection case and the tracked portrait WebP. The RAW test
-also checks subject detection after context restoration. These are engine
-APIs, not viewer controls.
+also checks subject detection after context restoration.
 
 ### Export and replay
 

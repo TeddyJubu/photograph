@@ -1,65 +1,301 @@
 import { Button } from '@ui-sdk/react/button'
-import { useShortcut } from '@ui-sdk/react/shortcuts'
 import { Toggle } from '@ui-sdk/react/toggle'
-import { ChevronLeft, ChevronRight, Contrast } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { displayPhoto, type Photo } from '../../photos'
+import { Columns2, Contrast, Download, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { fixRecipe } from '../../engine/analysis/enhance'
+import { newRecipe, type Recipe } from '../../engine/model/recipe'
+import { openPhoto, preview, type OpenPhoto } from '../../engine/open'
+import { lerpP, rawOf } from '../../engine/replay'
+import type { Photo } from '../../photos'
+import { loadEdits, remember, writeSidecar } from '../../storage/edits'
+import type { ProProps, Tool } from './contract'
+import { ExportSheet } from './ExportSheet'
+import { Filmstrip } from './Filmstrip'
+import { commit, historyOf, move, type History } from './history'
+import { Inspector } from './Inspector'
+import { ProPanel } from './ProPanel'
+import './viewer.css'
+
+type Batch = { photos: Photo[]; index: number; select: (index: number) => void }
+type Loaded = { photo: Photo; image: OpenPhoto; state: History }
 
 export function Viewer({ photos }: { photos: Photo[] }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [index, setIndex] = useState(0)
-  const photo = photos[index]
-  const [darkroom, setDarkroom] = useState(false)
-  const [status, setStatus] = useState('')
+  const [index, select] = useState(0)
+  const [loaded, setLoaded] = useState<Loaded>()
   const [error, setError] = useState('')
-
-  useShortcut('d', () => setDarkroom(value => !value), { description: 'Darkroom Mat' })
-  useShortcut(index > 0 ? 'ArrowLeft' : null, () => setIndex(index - 1))
-  useShortcut(index < photos.length - 1 ? 'ArrowRight' : null, () => setIndex(index + 1))
-
+  const histories = useRef(new Map<Photo, History>())
+  const photo = photos[index]
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    const target = canvas.current!
-    setStatus('Opening…')
+    let image: OpenPhoto | undefined
     setError('')
-    // StrictMode discards the first effect before it should start a native file read.
-    Promise.resolve().then(() => {
+    setLoaded(undefined)
+    void Promise.resolve().then(async () => {
       signal.throwIfAborted()
-      return displayPhoto(photo, target, signal, setStatus)
-    }).then(label => {
-      if (!signal.aborted) setStatus(`${target.width} × ${target.height} ${label}`)
+      image = await openPhoto(photo, signal)
+      if (signal.aborted) return image.close()
+      const state = histories.current.get(photo) ?? historyOf(await loadEdits(photo))
+      if (!signal.aborted) setLoaded({ photo, image, state })
     }).catch(reason => {
       if (signal.aborted) return
-      setStatus('')
-      setError(reason instanceof Error && reason.name === 'Error'
-        ? reason.message : 'Cannot open this photo. Check the file or try another format.')
+      image?.close()
+      image = undefined
+      setError(reason instanceof Error && reason.name === 'Error' ? reason.message :
+        'Cannot open this photo. Check the file or reopen the original with Open Photos.')
     })
-    return () => {
-      controller.abort()
-      target.width = 0
-    }
+    return () => { controller.abort(); image?.close() }
   }, [photo])
+  if (!loaded || loaded.photo !== photo) return (
+    <main className="opening">
+      <p role={error ? 'alert' : 'status'}>{error || `Opening ${photo.name}…`}</p>
+      {index > 0 && <Button onClick={() => select(index - 1)}>Previous photo</Button>}
+      {index + 1 < photos.length && <Button onClick={() => select(index + 1)}>Next photo</Button>}
+    </main>
+  )
+  return <Editor key={index} {...loaded} photos={photos} index={index} select={select}
+    cache={state => histories.current.set(photo, state)} />
+}
 
+function thumbnail(canvas: HTMLCanvasElement) {
+  if (!canvas.width || !canvas.height) return
+  const x = document.createElement('canvas').getContext('2d')!
+  const k = Math.min(1, 300 / Math.max(canvas.width, canvas.height))
+  x.canvas.width = Math.max(1, Math.round(k * canvas.width))
+  x.canvas.height = Math.max(1, Math.round(k * canvas.height))
+  x.drawImage(canvas, 0, 0, x.canvas.width, x.canvas.height)
+  return new Promise<Blob | undefined>(resolve => x.canvas.toBlob(blob => resolve(blob ?? undefined), 'image/jpeg', 0.8))
+}
+
+function Editor({ photo, image, state, cache, photos, index, select }: Loaded & Batch & { cache: (s: History) => void }) {
+  const [history, setHistory] = useState(state)
+  const [draft, setDraft] = useState<Recipe>()
+  const [message, notify] = useState('')
+  const [pro, setPro] = useState(false)
+  const [tool, setTool] = useState<Tool>('view')
+  const [point, setPoint] = useState<ProProps['point']>(null)
+  const [dark, setDark] = useState(false)
+  const [zoom, setZoom] = useState(false)
+  const [compare, setCompare] = useState(false)
+  const [split, setSplit] = useState(false)
+  const [divider, setDivider] = useState(50)
+  const [exporting, setExporting] = useState(false)
+  const [boost, setBoost] = useState<{ base: Recipe; result: Recipe; value: number }>()
+  const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState('')
+  const [saveError, setSaveError] = useState(false)
+  const [restored, redraw] = useState(0)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const lastEdit = useRef<HTMLCanvasElement | null>(null)
+  const steering = useRef<{ x: number; y: number; start: Recipe; latest?: Recipe } | null>(null)
+  const recipe = draft ?? history.recipe
+  const { source } = image
+  const steps = history.steps.slice(0, history.cursor + 1)
+  const edited = history.cursor > 0 && steps.at(-1)?.label !== 'Reset'
+
+  function save(next: History) {
+    cache(next)
+    setHistory(next)
+    setDraft(undefined)
+  }
+  function change(next: Recipe, label: string, temporary = false) {
+    setBoost(undefined)
+    if (temporary) setDraft(next)
+    else save(commit(history, next, label))
+  }
+  function undo(delta: number) {
+    const next = move(history, delta)
+    if (next === history) return
+    setBoost(undefined)
+    const step = delta < 0 ? history.steps[history.cursor] : next.steps[next.cursor]
+    notify(`${delta < 0 ? 'Undo' : 'Redo'}: ${step.label}`)
+    save(next)
+  }
+  function enhance() {
+    const { p, caption } = fixRecipe(image.grid, recipe)
+    const result = { ...p, frame: recipe.frame, text: recipe.text,
+      masks: recipe.masks.length ? recipe.masks : p.masks }
+    setBoost({ base: recipe, result, value: 100 })
+    save(commit(history, result, 'Enhance'))
+    notify(caption)
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      canvas.current?.animate([{ clipPath: 'inset(0 45% 0 0)' }, { clipPath: 'inset(0)' }], 260)
+    }
+  }
+  function setIntensity(value: number, temporary = false) {
+    if (!boost) return
+    setBoost({ ...boost, value })
+    const next = value === 0 ? boost.base : lerpP(boost.base, boost.result, value / 100)
+    if (temporary) setDraft(next)
+    else save(commit(history, next, 'Enhance intensity'))
+  }
+  function rate(rating: number, flag: number) { save({ ...history, rating, flag }) }
+
+  useEffect(() => {
+    if (!message) return
+    const timeout = setTimeout(() => notify(''), 3500)
+    return () => clearTimeout(timeout)
+  }, [message])
+
+  useEffect(() => {
+    let stale = false
+    const id = requestAnimationFrame(() => {
+      void (async () => {
+        const p = tool === 'view' ? recipe : { ...recipe, frame: newRecipe().frame, text: [] }
+        const edge = zoom ? Math.max(source.w, source.h) : 1440
+        const before = compare || split ? await preview(image, rawOf(p), edge) : null
+        if (stale) return
+        const after = compare && before ? before : await preview(image, p, edge)
+        if (stale) return
+        if (!compare && !draft && tool === 'view') lastEdit.current = after
+        const target = canvas.current!
+        target.width = after.width; target.height = after.height
+        const x = target.getContext('2d')!
+        x.drawImage(after, 0, 0)
+        if (split && !compare && before) {
+          const cut = Math.round(divider * after.width / 100)
+          x.save()
+          x.beginPath(); x.rect(0, 0, cut, after.height); x.clip()
+          x.drawImage(before, (after.width - before.width) / 2, (after.height - before.height) / 2)
+          x.restore()
+          x.fillStyle = 'white'
+          x.fillRect(cut, 0, Math.max(1, after.width / 600), after.height)
+        }
+        setReady(true)
+        setFailed('')
+      })().catch(reason => { if (!stale) setFailed(String(reason)) })
+    })
+    return () => { stale = true; cancelAnimationFrame(id) }
+  }, [recipe, draft, tool, zoom, compare, split, divider, source, image, restored])
+
+  const retry = useCallback(() => redraw(n => n + 1), [])
+  useEffect(() => {
+    image.context.addEventListener('webglcontextrestored', retry)
+    return () => image.context.removeEventListener('webglcontextrestored', retry)
+  }, [image, retry])
+
+  useEffect(() => {
+    if (history === state) return
+    let saved = false
+    const target = canvas.current!
+    const persist = () => {
+      if (saved) return
+      saved = true
+      void remember(photo, history, thumbnail(lastEdit.current ?? target)).then(() => setSaveError(false), () => setSaveError(true))
+    }
+    const timer = setTimeout(persist, 350)
+    return () => { clearTimeout(timer); persist() }
+  }, [history, photo, state])
+
+  useEffect(() => {
+    function down(event: KeyboardEvent) {
+      if (exporting || event.defaultPrevented || (event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable], [role=slider], [role=tab]')) return
+      const key = event.key.toLowerCase()
+      const mod = event.metaKey || event.ctrlKey
+      if (mod && key === 'z') undo(event.shiftKey ? 1 : -1)
+      else if (mod && key === 'e') setExporting(true)
+      else if (mod && (key === '0' || key === '1')) setZoom(key === '1')
+      else if (mod || event.altKey) return
+      else if (key === 'd') setDark(value => !value)
+      else if (key === 'arrowleft' && index) select(index - 1)
+      else if (key === 'arrowright' && index < photos.length - 1) select(index + 1)
+      else if (key === ' ' || key === '\\') setCompare(true)
+      else if (/^[0-5]$/.test(key)) rate(+key, history.flag)
+      else if (key === 'p' || key === 'x') rate(history.rating, key === 'p' ? 1 : -1)
+      else return
+      event.preventDefault()
+    }
+    const up = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === '\\') setCompare(false) }
+    const blur = () => setCompare(false)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+    }
+  })
+
+  function pointAt(e: PointerEvent<HTMLCanvasElement>) {
+    const box = e.currentTarget.getBoundingClientRect()
+    const u = (e.clientX - box.left) / box.width, v = (e.clientY - box.top) / box.height
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) setPoint(prev => ({ u, v, seq: (prev?.seq ?? 0) + 1 }))
+  }
+  const controls = { image, recipe, change, notify }
   return (
-    <main className="viewer">
-      <div className={darkroom ? 'mat darkroom' : 'mat'}>
-        <canvas ref={canvas} role="img" aria-label={photo.name} />
+    <main className="viewer editing">
+      <div className="editbar tools">
+        <Button className="primary" onClick={enhance}><Wand2 />Enhance</Button>
+        <Button aria-label="Undo" title="Undo" disabled={!history.cursor} onClick={() => undo(-1)}><Undo2 /></Button>
+        <Button aria-label="Redo" title="Redo" disabled={steps.length === history.steps.length} onClick={() => undo(1)}><Redo2 /></Button>
+        <Button disabled={!edited} onClick={() => change(newRecipe(), 'Reset')}><RotateCcw />Reset</Button>
+        <Button onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setCompare(true) }}
+          onLostPointerCapture={() => setCompare(false)} onClick={e => { if (!e.detail) setCompare(!compare) }}
+          aria-pressed={compare} title="Hold to compare (Space)">Compare</Button>
+        <Toggle pressed={split} onPressedChange={setSplit} aria-label="Split comparison"><Columns2 /></Toggle>
+        <Toggle className="ml-auto" pressed={pro} onPressedChange={v => { setPro(v); setTool('view'); setPoint(null) }}>Pro</Toggle>
+        <Button className="primary" onClick={() => setExporting(true)}><Download />Export</Button>
       </div>
-      <div className="tools">
-        {photos.length > 1 && <>
-          <Button aria-label="Previous photo" disabled={!index} onClick={() => setIndex(index - 1)}>
-            <ChevronLeft />
-          </Button>
-          {index + 1} / {photos.length}
-          <Button aria-label="Next photo" disabled={index === photos.length - 1}
-            onClick={() => setIndex(index + 1)}><ChevronRight /></Button>
-        </>}
-        <span className="name truncate" title={photo.name}>{photo.name}</span>
-        {error ? <span role="alert">{error}</span> : <span role="status">{status}</span>}
-        <Toggle className="ml-auto" aria-label="Darkroom Mat" title="Darkroom Mat (D)"
-          pressed={darkroom} onPressedChange={setDarkroom}><Contrast /></Toggle>
+      <div className="workspace">
+        <section className="bench">
+          <div className={`mat ${dark ? 'darkroom' : ''} ${zoom ? 'actual' : ''}`}>
+            <canvas role="img" ref={canvas} aria-label={photo.name} data-tool={tool}
+              title={tool !== 'view' ? tool : recipe.look !== 'none' ? 'Drag sideways for strength, up or down for mood' : undefined}
+              onDoubleClick={() => {
+                if (tool === 'view' && recipe.look !== 'none') change({ ...recipe, lookAmt: 70, lookMood: 0 }, 'Reset steering')
+              }}
+              onPointerDown={e => {
+                e.currentTarget.setPointerCapture(e.pointerId)
+                if (tool !== 'view') pointAt(e)
+                else if (recipe.look !== 'none') steering.current = { x: e.clientX, y: e.clientY, start: recipe }
+              }}
+              onPointerMove={e => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+                if (tool === 'brush') pointAt(e)
+                const drag = steering.current
+                if (!drag) return
+                const mat = e.currentTarget.parentElement!
+                const sx = Math.max(220, mat.clientWidth * 0.7), sy = Math.max(200, mat.clientHeight * 0.55)
+                const amount = Math.round(drag.start.lookAmt + (e.clientX - drag.x) / sx * 100)
+                const mood = Math.round(drag.start.lookMood - (e.clientY - drag.y) / sy * 200)
+                drag.latest = { ...drag.start,
+                  lookAmt: Math.abs(amount - 70) <= 2 ? 70 : Math.min(100, Math.max(0, amount)),
+                  lookMood: Math.abs(mood) <= 4 ? 0 : Math.min(100, Math.max(-100, mood)),
+                }
+                setDraft(drag.latest)
+              }}
+              onLostPointerCapture={() => {
+                const drag = steering.current
+                if (drag?.latest && (drag.latest.lookAmt !== drag.start.lookAmt || drag.latest.lookMood !== drag.start.lookMood)) {
+                  change(drag.latest, 'Look steering')
+                } else if (drag) setDraft(undefined)
+                steering.current = null
+              }} />
+            {compare && <span className="proof">Before</span>}
+          </div>
+          {split && <input aria-label="Comparison divider" type="range" value={divider} onChange={e => setDivider(+e.target.value)} />}
+          <div className="tools details">
+            <span className="name truncate">{photo.name}</span>
+            <span role="status">{ready ? `${source.origW ?? source.w} × ${source.origH ?? source.h} ${image.label}` : 'Developing…'}</span>
+            {edited && <span className="edited">Edited</span>}
+            <Button className="ml-auto" onClick={() => setZoom(!zoom)}>{zoom ? 'Fit' : '100%'}</Button>
+            <Toggle aria-label="Darkroom Mat" pressed={dark} onPressedChange={setDark}><Contrast /></Toggle>
+            {'path' in photo && <Button onClick={() => void writeSidecar(photo, history).then(() => notify('Sidecar saved'), e => notify(String(e)))}>Save sidecar</Button>}
+          </div>
+          <Filmstrip photos={photos} index={index} select={select} rating={history.rating} flag={history.flag} rate={rate} notify={notify} />
+          {message && <div className="notice" aria-live="polite">{message}</div>}
+          {saveError && <div role="alert" className="notice">Could not save locally. Export a copy before closing.</div>}
+          {failed && <div role="alert" className="notice">{failed}<Button onClick={retry}>Retry</Button></div>}
+        </section>
+        <aside className="inspector" aria-label="Edit photo">
+          {image.cpu && <p>Basic preview: WebGL is unavailable.</p>}
+          {pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps} />
+            : <Inspector {...controls} intensity={boost?.value ?? 100} enhanced={!!boost} setIntensity={setIntensity} />}
+        </aside>
       </div>
+      {exporting && <ExportSheet photo={photo} image={image} recipe={recipe} steps={steps}
+        notify={notify} onClose={() => setExporting(false)} />}
     </main>
   )
 }

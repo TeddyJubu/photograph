@@ -31,7 +31,7 @@
         "permissions": [
           "core:event:allow-listen", "core:event:allow-unlisten",
           "core:window:allow-set-theme", "core:window:allow-start-dragging",
-          "dialog:allow-open", "fs:allow-read-file"
+          "dialog:allow-open", "fs:allow-read-file", "fs:allow-exists"
         ]
       }],
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",

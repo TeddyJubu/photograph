@@ -33,21 +33,21 @@ test('opens a batch on demand, develops a synthetic DNG and recovers from a bad 
   const chooser = page.waitForEvent('filechooser')
   await page.keyboard.press('ControlOrMeta+o')
   await (await chooser).setFiles(['thumb.png', 'tests/fixtures/ramp.dng'])
-  await expect(page.getByRole('status')).toContainText('1200')
+  await expect(page.locator('.details [role=status]')).toContainText('1200')
   expect(wasm).toEqual([])
   await page.getByRole('button', { name: 'Next photo' }).click()
-  await expect(page.getByRole('status')).toContainText('192', { timeout: 15000 })
+  await expect(page.locator('.details [role=status]')).toContainText('192', { timeout: 15000 })
   expect(wasm).toEqual(['/lib/flashraw/flashraw_simd.wasm'])
   const [left, right] = await page.evaluate(() => {
-    const context = document.querySelector('canvas')!.getContext('2d')!
+    const context = document.querySelector<HTMLCanvasElement>('.bench canvas[role=img]')!.getContext('2d')!
     return [20, 170].map(x => context.getImageData(x, 64, 1, 1).data[1])
   })
   expect(right).toBeGreaterThan(left)
-  await page.locator('input[type=file]').setInputFiles({
+  await page.locator('.app > input[type=file]').setInputFiles({
     name: 'broken.nef', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid'),
   })
   await expect(page.getByRole('alert')).toContainText('RAW')
-  await page.locator('input[type=file]').setInputFiles('thumb.png')
-  await expect(page.getByRole('status')).toContainText('1200')
+  await page.locator('.app > input[type=file]').setInputFiles('thumb.png')
+  await expect(page.locator('.details [role=status]')).toContainText('1200')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

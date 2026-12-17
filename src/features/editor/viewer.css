@@ -1,0 +1,32 @@
+.opening { margin: auto; display: flex; gap: 1rem; color: var(--muted); }
+.editing { height: calc(100dvh - 60px); flex: none; }
+.editbar { border-block: 1px solid var(--wash); justify-content: flex-start; }
+.editbar .primary { background: var(--ink); color: var(--paper); padding-inline: 16px; }
+.editbar .primary:hover { background: var(--accent); color: var(--paper); }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; flex: 1; min-height: 0; }
+.bench { min-height: 0; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.inspector { min-width: 0; overflow: auto; border-left: 1px solid var(--wash); background: var(--glow); }
+.bench .mat { min-height: 0; overflow: auto; }
+.bench canvas { max-width: calc(100% - 36px); max-height: calc(100% - 36px); touch-action: none; }
+.bench canvas:not([data-tool="view"]) { cursor: crosshair; }
+.bench .actual canvas { position: static; max-width: none; max-height: none; }
+.bench .details { min-height: 44px; padding: 3px 12px; gap: 5px; font-size: 12px; }
+.bench .name { max-width: 24%; }
+.edited { color: var(--accent); font-weight: 600; }
+.proof, .notice { position: absolute; left: 16px; top: 14px; z-index: 2; background: var(--ink); color: var(--paper);
+  padding: 8px 13px; border-radius: 8px; font-size: 13px; max-width: min(410px, 90%); }
+.notice { pointer-events: none; }
+.notice button { pointer-events: auto; text-decoration: underline; }
+@media (max-width: 860px) {
+  .workspace { grid-template-columns: minmax(0, 1fr) 286px; }
+  .editbar { gap: 2px; padding-inline: 6px; font-size: 12px; }
+  .editbar button { padding-inline: 6px; }
+}
+@media (max-width: 670px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 53% 47%; }
+  .inspector { border-left: none; border-top: 1px solid var(--wash); }
+  .editbar { flex-wrap: nowrap; overflow: auto; min-height: 48px; }
+  .editbar button { flex-shrink: 0; }
+  .editing .details { flex-wrap: nowrap; overflow: auto; }
+  .app:has(.editing) header { padding-left: 8px; font-size: 12px; }
+}

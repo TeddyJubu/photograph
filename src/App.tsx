@@ -4,13 +4,13 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Button } from '@ui-sdk/react/button'
 import { useShortcut } from '@ui-sdk/react/shortcuts'
 import { ArrowLeft, FolderOpen } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Welcome } from './features/home/Welcome'
-import { Viewer } from './features/editor/Viewer'
 import { extensions, type Photo } from './photos'
 import { Appearance } from './ui/Appearance'
 
 const desktop = isTauri()
+const Viewer = lazy(async () => ({ default: (await import('./features/editor/Viewer')).Viewer }))
 
 export function App() {
   const input = useRef<HTMLInputElement>(null)
@@ -42,7 +42,9 @@ export function App() {
   }
 
   useShortcut('mod+o', choose, { description: 'Open Photos' })
-  useShortcut(photos.length ? 'Escape' : null, () => show([]))
+  useShortcut(photos.length ? 'Escape' : null, () => {
+    if (!document.querySelector('dialog[open]')) show([])
+  })
 
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
@@ -83,8 +85,8 @@ export function App() {
         }} />
       {error && <p role="alert">{error}</p>}
       {photos.length
-        ? <Viewer key={id} photos={photos} />
-        : <Welcome open={choose} openSample={(name, url) => show([{ name, url }])} />}
+        ? <Suspense fallback={<p role="status">Opening editor…</p>}><Viewer key={id} photos={photos} /></Suspense>
+        : <Welcome show={show} open={choose} openSample={(name, url) => show([{ name, url }])} />}
       {dragging && <div className="drop" role="status">Drop to open photos</div>}
     </div>
   )

@@ -18,6 +18,7 @@ export type OpenPhoto = {
   grid: PixelGrid
   cpu: boolean
   label: string
+  context: HTMLCanvasElement
   close(): void
 }
 
@@ -79,7 +80,7 @@ export async function openPhoto(photo: Photo, signal: AbortSignal, full = false)
     signal.throwIfAborted()
     const grid = cpu ? cpuGrid(source) : session.analysisGrid()
     Object.assign(source, { stats: computeStats(grid.px, grid.w, grid.h) })
-    return { session, source, grid, cpu, label, close }
+    return { session, source, grid, cpu, label, close, context: canvas }
   } catch (error) {
     close()
     throw error
