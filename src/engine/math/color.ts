@@ -1,0 +1,90 @@
+import type { effective } from '../model/looks'
+import type { Recipe } from '../model/recipe'
+
+export const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v
+export const LUT_N = 1024
+
+// Monotone cubic through sorted points (legacy index.html:2319).
+export function splineEval(pts: readonly (readonly [number, number])[]): (x: number) => number {
+  const n = pts.length
+  if (n === 1) return () => pts[0][1]
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1])
+  const d: number[] = [], m = new Array<number>(n)
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / Math.max(1e-6, xs[i + 1] - xs[i]))
+  m[0] = d[0]
+  m[n - 1] = d[n - 2]
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) {
+      m[i] = m[i + 1] = 0
+      continue
+    }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b
+    if (s > 9) {
+      const t = 3 / Math.sqrt(s)
+      m[i] = t * a * d[i]
+      m[i + 1] = t * b * d[i]
+    }
+  }
+  return x => {
+    if (x <= xs[0]) return ys[0]
+    if (x >= xs[n - 1]) return ys[n - 1]
+    let i = 0
+    while (x > xs[i + 1]) i++
+    const h = xs[i + 1] - xs[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i]
+      + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1]
+  }
+}
+
+function paramCurve(p: Recipe): (x: number) => number {
+  const a = [p.pcSh, p.pcDa, p.pcLi, p.pcHi].map(v => v / 100)
+  if (!a.some(v => v)) return x => x
+  const ed = [0, p.pcS1 / 100, p.pcS2 / 100, p.pcS3 / 100, 1]
+  return x => {
+    let y = x
+    for (let i = 0; i < 4; i++) {
+      const l = i ? ed[i] - (ed[i] - ed[i - 1]) * 0.5 : 0
+      const r = i < 3 ? ed[i + 1] + (ed[i + 2] - ed[i + 1]) * 0.5 : 1
+      if (x <= l || x >= r) continue
+      const t = (x - l) / (r - l)
+      y += a[i] * 0.16 * Math.sin(Math.PI * t) ** 1.5
+    }
+    return clamp(y, 0, 1)
+  }
+}
+
+// Legacy buildLut (index.html:2461). Row 0: user curves; row 1: look curves.
+// The returned buffer is borrowed until the next build on this session.
+export class ToneLut {
+  private readonly data = new Float32Array(LUT_N * 2 * 4)
+  private key = ''
+
+  build(p: ReturnType<typeof effective>, p50?: number) {
+    const dk = p50 == null ? 1 : clamp((p50 - 0.06) / 0.22, 0.2, 1)
+    const key = JSON.stringify([p.curve, p.whites, p.blacks, p.look, dk,
+      p.pcHi, p.pcLi, p.pcDa, p.pcSh, p.pcS1, p.pcS2, p.pcS3])
+    if (key === this.key) return this.data
+
+    const pc = paramCurve(p)
+    const fm = splineEval(p.curve.rgb)
+    const fc = [p.curve.r, p.curve.g, p.curve.b].map(splineEval)
+    const wh = p.whites / 100, bl = p.blacks / 100, L = p._look
+    const one = [[0, 0], [1, 1]] as const
+    const lm = splineEval(L.cm ?? one), lm0 = Math.max(0, lm(0))
+    const lc = [L.cr, L.cg, L.cb].map(curve => splineEval(curve ?? one))
+    for (let i = 0; i < LUT_N; i++) {
+      const x = i / (LUT_N - 1)
+      let y = x + 0.25 * wh * x * x + 0.25 * bl * (1 - x) * (1 - x)
+      y = fm(clamp(pc(clamp(y, 0, 1)), 0, 1))
+      const ly = lm(x) - lm0 * (1 - dk) * (1 - x) * (1 - x)
+      for (let c = 0; c < 3; c++) {
+        this.data[i * 4 + c] = clamp(fc[c](clamp(y, 0, 1)), 0, 1)
+        this.data[(LUT_N + i) * 4 + c] = clamp(lc[c](clamp(ly, 0, 1)), 0, 1)
+      }
+      this.data[i * 4 + 3] = this.data[(LUT_N + i) * 4 + 3] = 1
+    }
+    this.key = key
+    return this.data
+  }
+}
