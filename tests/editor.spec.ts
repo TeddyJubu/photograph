@@ -74,6 +74,25 @@ test('enhance, hold compare, undo, reopen and save a copy offline', async ({ pag
   expect(errors).toEqual([])
 })
 
+test('offline assistant uses a local card, previews without history, then commits once', async ({ page }) => {
+  const remote: string[] = []
+  page.on('request', req => { if (/^https?:/.test(req.url()) && !req.url().startsWith('http://127.0.0.1:1421/')) remote.push(req.url()) })
+  await page.goto('/')
+  await button(page, 'Open Beach sample').click()
+  await expect(page.locator('.details [role=status]')).toContainText('×')
+  const before = await pixels(page)
+  await button(page, 'Assistant').click()
+  await button(page, 'Suggest adjustments offline').click()
+  await button(page, 'Preview').click()
+  await expect.poll(() => pixels(page)).not.toBe(before)
+  await expect(button(page, 'Undo')).toBeDisabled()
+  await button(page, 'Apply').click()
+  await button(page, 'Undo suggestion').click()
+  await expect.poll(() => pixels(page)).toBe(before)
+  await expect(button(page, 'Undo')).toBeDisabled()
+  expect(remote).toEqual([])
+})
+
 test('edits stay with their photo across batch navigation and a reload', async ({ page }) => {
   await page.goto('/')
   await page.locator('input[type=file]').first().setInputFiles(['thumb.png', 'tests/fixtures/ramp.dng'])

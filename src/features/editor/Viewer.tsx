@@ -1,7 +1,7 @@
 import { Button } from '@ui-sdk/react/button'
 import { Toggle } from '@ui-sdk/react/toggle'
 import { Columns2, Contrast, Download, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { fixRecipe } from '../../engine/analysis/enhance'
 import { newRecipe, type Recipe } from '../../engine/model/recipe'
 import { openPhoto, preview, type OpenPhoto } from '../../engine/open'
@@ -18,6 +18,7 @@ import './viewer.css'
 
 type Batch = { photos: Photo[]; index: number; select: (index: number) => void }
 type Loaded = { photo: Photo; image: OpenPhoto; state: History }
+const Assistant = lazy(async () => ({ default: (await import('../assistant/Assistant')).Assistant }))
 
 export function Viewer({ photos }: { photos: Photo[] }) {
   const [index, select] = useState(0)
@@ -72,6 +73,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const [draft, setDraft] = useState<Recipe>()
   const [message, notify] = useState('')
   const [pro, setPro] = useState(false)
+  const [assist, setAssist] = useState(false)
   const [tool, setTool] = useState<Tool>('view')
   const [point, setPoint] = useState<ProProps['point']>(null)
   const [dark, setDark] = useState(false)
@@ -112,10 +114,11 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     save(next)
   }
   function enhance() {
-    const { p, caption } = fixRecipe(image.grid, recipe)
-    const result = { ...p, frame: recipe.frame, text: recipe.text,
-      masks: recipe.masks.length ? recipe.masks : p.masks }
-    setBoost({ base: recipe, result, value: 100 })
+    const base = history.recipe
+    const { p, caption } = fixRecipe(image.grid, base)
+    const result = { ...p, frame: base.frame, text: base.text,
+      masks: base.masks.length ? base.masks : p.masks }
+    setBoost({ base, result, value: 100 })
     save(commit(history, result, 'Enhance'))
     notify(caption)
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -234,7 +237,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
           onLostPointerCapture={() => setCompare(false)} onClick={e => { if (!e.detail) setCompare(!compare) }}
           aria-pressed={compare} title="Hold to compare (Space)">Compare</Button>
         <Toggle pressed={split} onPressedChange={setSplit} aria-label="Split comparison"><Columns2 /></Toggle>
-        <Toggle className="ml-auto" pressed={pro} onPressedChange={v => { setPro(v); setTool('view'); setPoint(null) }}>Pro</Toggle>
+        <Toggle className="ml-auto" pressed={assist} onPressedChange={v => {
+          setAssist(v); setPro(false); setTool('view'); setPoint(null); setDraft(undefined)
+        }}>Assistant</Toggle>
+        <Toggle pressed={pro} onPressedChange={v => {
+          setPro(v); setAssist(false); setTool('view'); setPoint(null); setDraft(undefined)
+        }}>Pro</Toggle>
         <Button className="primary" onClick={() => setExporting(true)}><Download />Export</Button>
       </div>
       <div className="workspace">
@@ -290,11 +298,14 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
         </section>
         <aside className="inspector" aria-label="Edit photo">
           {image.cpu && <p>Basic preview: WebGL is unavailable.</p>}
-          {pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps} />
+          {assist ? <Suspense fallback={<p>Opening assistant…</p>}>
+            <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={change} undo={() => undo(-1)}
+              aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} />
+          </Suspense> : pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps} />
             : <Inspector {...controls} intensity={boost?.value ?? 100} enhanced={!!boost} setIntensity={setIntensity} />}
         </aside>
       </div>
-      {exporting && <ExportSheet photo={photo} image={image} recipe={recipe} steps={steps}
+      {exporting && <ExportSheet photo={photo} image={image} recipe={history.recipe} steps={steps}
         notify={notify} onClose={() => setExporting(false)} />}
     </main>
   )

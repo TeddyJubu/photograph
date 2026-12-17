@@ -45,6 +45,22 @@ Vite stages the bundled FlashRaw worker and SIMD binary from `lib/flashraw`
 into `public/lib/flashraw` automatically. Preview and export use separate
 engine sessions. Accepted RAW fits use scene-linear data on capable GPUs.
 
+## Optional assistant
+
+Choose **Suggest adjustments offline** for a rule-based suggestion that needs
+no model. Preview and edit the card before applying it as one undoable step.
+Point and Say limits the suggestion to a selected object.
+
+The desktop Send button explicitly requests a model response. For offline
+use, run an OpenAI-compatible vision model locally with Ollama (11434),
+LM Studio (1234) or MLX (8080). Photograph uses loopback addresses; configure
+the server itself to run inference locally. Alternatively choose OpenAI,
+Anthropic or Google and save your own key to the macOS Keychain. Sending
+shares the prompt, a JPEG preview up to 768 px, and numeric edit context
+with that provider. No request is made on startup. The model cannot write
+files or apply edits. Only validated cards are shown; small models may
+return unsupported output. No chat history is stored.
+
 ## Verify
 
 ```sh
