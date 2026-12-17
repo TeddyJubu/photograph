@@ -1,7 +1,7 @@
 import { clamp, toLin } from '../math/color'
 
 // Ported from legacy index.html boxBlur (around line 2649).
-function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
+export function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
   const tmp = new Float32Array(w * h), out = new Float32Array(w * h)
   for (let y = 0; y < h; y++) {
     let s = 0
@@ -24,7 +24,7 @@ function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Arr
 }
 
 // Guided filter (He et al.), ported from legacy index.html (around line 2656).
-function guided(I: Float32Array, p: Float32Array, w: number, h: number, r: number, eps: number): Float32Array {
+export function guided(I: Float32Array, p: Float32Array, w: number, h: number, r: number, eps: number): Float32Array {
   const n = w * h, Ip = new Float32Array(n), II = new Float32Array(n)
   for (let i = 0; i < n; i++) { Ip[i] = I[i] * p[i]; II[i] = I[i] * I[i] }
   const mI = boxBlur(I, w, h, r), mp = boxBlur(p, w, h, r), mIp = boxBlur(Ip, w, h, r), mII = boxBlur(II, w, h, r)

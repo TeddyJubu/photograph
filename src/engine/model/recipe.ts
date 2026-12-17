@@ -35,6 +35,10 @@ export type Mask = {
   touch?: boolean
   op?: MaskOp
   raster?: Uint8Array
+  base?: Uint8Array
+  refined?: boolean
+  edgeShift?: number
+  edgeFeather?: number
   p0?: [number, number]
   p1?: [number, number]
   c?: [number, number]
@@ -78,6 +82,7 @@ export type Geometry = {
 }
 
 export const MAX_MASKS = 10
+export const MASK_RES = 768
 export const MAX_SPOTS = 48
 
 // Legacy index.html:2247-2263. Every numeric field of DEF.

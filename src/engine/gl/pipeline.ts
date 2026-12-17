@@ -17,7 +17,7 @@
 // the small-scope readback helper.
 import { transmission } from '../analysis/transmission'
 import { LUT_N } from '../math/color'
-import { MAX_MASKS } from '../model/recipe'
+import { MASK_RES, MAX_MASKS } from '../model/recipe'
 import type { RawSource } from '../raw/source'
 import type { Uniforms } from './uniforms'
 import {
@@ -26,7 +26,7 @@ import {
 } from './shaders'
 
 /** Raster mask layers are MASK_RES^2 over source uv (legacy index.html:1179). */
-export const MASK_RES = 768
+export { MASK_RES }
 
 export type PipelineMode = 'gl16' | 'gl8'
 
@@ -71,6 +71,8 @@ export interface Pipeline {
   readonly maxTex: number
   /** True only when the last render used a RAW-developed source, false for bitmap. */
   readonly rawActive: boolean
+  /** Unedited, top-first sRGB pixels for source-space analysis. */
+  readSource(bitmap: TexImageSource, srcW: number, srcH: number, w: number, h: number, raw?: RawSource): Uint8Array
   /**
    * Full stage-0 render of `bitmap` into an offscreen target of width x height.
    * Returns top-first RGBA8 pixels (length width * height * 4), matching the
@@ -568,16 +570,38 @@ class GlPipeline implements Pipeline {
     }
   }
 
-  // Legacy readSource + ensureTrans. Dehaze samples the uncropped sRGB proxy,
-  // so changing the output size or recipe does not invalidate the map.
-  private ensureTransmission(src: WebGLTexture, u: Uniforms): void {
-    if (this.transmissionReady) return
+  private prepareSource(bitmap: TexImageSource, srcW: number, srcH: number, raw?: RawSource) {
     const gl = this.gl
-    const scale = 480 / Math.max(u.srcW, u.srcH)
-    const w = Math.max(16, Math.round(u.srcW * scale))
-    const h = Math.max(16, Math.round(u.srcH * scale))
-    const proxy = this.target(w, h, '8')
+    let usedRaw = false
+    if (raw && this.mode === 'gl16') {
+      try {
+        usedRaw = this.uploadRaw(raw, srcW, srcH)
+      } catch {
+        usedRaw = false
+      }
+      if (!usedRaw) {
+        // Discard errors from the rejected upload before trying the bitmap.
+        while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) { /* drain */ }
+        this.assertUsable()
+      }
+    }
+    if (!usedRaw) this.uploadSource(bitmap)
+    if (!this.srcTex) throw new Error('Photograph: source upload failed.')
+    return this.srcTex
+  }
+
+  readSource(bitmap: TexImageSource, srcW: number, srcH: number, w: number, h: number, raw?: RawSource) {
+    this.assertUsable()
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || Math.max(w, h) > this.maxTex) {
+      throw new RangeError('Invalid analysis dimensions.')
+    }
+    return this.readProxy(this.prepareSource(bitmap, srcW, srcH, raw), w, h)
+  }
+
+  private readProxy(src: WebGLTexture, w: number, h: number) {
+    const gl = this.gl
     const pixels = new Uint8Array(w * h * 4)
+    const proxy = this.target(w, h, '8')
     try {
       this.use(this.progs.copy)
       this.bind(proxy)
@@ -585,9 +609,21 @@ class GlPipeline implements Pipeline {
       this.f1('uEnc', 1)
       this.draw()
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      const error = gl.getError()
+      if (error !== gl.NO_ERROR) throw new Error(`WebGL error 0x${error.toString(16)} reading the source.`)
+      return pixels
     } finally {
       this.freeTarget(proxy)
     }
+  }
+
+  private ensureTransmission(src: WebGLTexture, u: Uniforms): void {
+    if (this.transmissionReady) return
+    const gl = this.gl
+    const scale = 480 / Math.max(u.srcW, u.srcH)
+    const w = Math.max(16, Math.round(u.srcW * scale))
+    const h = Math.max(16, Math.round(u.srcH * scale))
+    const pixels = this.readProxy(src, w, h)
     gl.bindTexture(gl.TEXTURE_2D, this.transTex)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, transmission(pixels, w, h, u.air))
     this.transmissionReady = true
@@ -655,24 +691,7 @@ class GlPipeline implements Pipeline {
     const lens = u.lens ?? [0, 0, 0, 0]
     const ns = u.ns ?? 0
 
-    // RAW first in gl16 (legacy sourceOfDecoded, index.html:4140-4145); the
-    // developed source covers uniforms.srcW x srcH, which the parent limits.
-    let usedRaw = false
-    if (raw && this.mode === 'gl16') {
-      try {
-        usedRaw = this.uploadRaw(raw, u.srcW, u.srcH)
-      } catch {
-        usedRaw = false
-      }
-      if (!usedRaw) {
-        // Discard errors from the rejected upload before trying the bitmap.
-        while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) { /* drain */ }
-        this.assertUsable()
-      }
-    }
-    if (!usedRaw) this.uploadSource(bitmap)
-    const srcTex = this.srcTex
-    if (!srcTex) throw new Error('Photograph: source upload failed.')
+    const srcTex = this.prepareSource(bitmap, u.srcW, u.srcH, raw)
     if (u.hasTrans) this.ensureTransmission(srcTex, u)
     this.setLut(lut)
     this.uploadMasks(masks)
@@ -776,7 +795,7 @@ class GlPipeline implements Pipeline {
     this.f2('uPxC', 1 / c.w, 1 / c.h)
     this.m3('uH', u.H)
     this.f1('uSrcAspect', u.srcAspect)
-    this.f1('uHi', usedRaw ? 64 : 1) // RAW sources stay above display white (legacy p.hdr ? 64 : 1)
+    this.f1('uHi', this.rawActive ? 64 : 1) // RAW sources stay above display white (legacy p.hdr ? 64 : 1)
     this.f4('uLight', u.light)
     this.f3('uWB', u.wb)
     this.f4('uDetail', u.detail)
