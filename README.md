@@ -17,8 +17,9 @@ pnpm tauri dev
 
 `pnpm dev` runs the browser version without the native picker and Finder
 integration. `pnpm tauri build` creates a local app at
-`src-tauri/target/release/bundle/macos/Photograph.app`. Distribution signing
-and notarization are not configured.
+`src-tauri/target/release/bundle/macos/Photograph.app`. `CI=true pnpm bundle:mac`
+also creates a DMG in the sibling `dmg` directory. Without Developer ID signing
+and notarization this is a local test build, not a distributable release.
 
 Open a sample, drop photos into the window, paste, or use Command-O.
 Left/right arrows step through a selection, D toggles the darkroom mat,
@@ -28,6 +29,17 @@ a photo with a look applied to change strength horizontally or mood vertically.
 Hold Compare, Space or `\` to see the original grade through the current
 crop. Use Pro for local masks, retouching and color controls. Command-Z and
 Shift-Command-Z move through history. Command-E opens Export.
+Command-Shift-C copies the current edit as a PNG (up to a 2560 px working
+edge before framing). Command-Shift-R reveals a disk original in Finder.
+Photograph registers as an alternate viewer, not the default owner of photos.
+Open With delivers file URLs through a queue that the editor drains on launch.
+
+Check for Updates is manual only. Local builds without a compile-time
+`PHOTOGRAPH_UPDATE_PUBLIC_KEY` do not contact an update server. For release
+builds configure the public key, enable Tauri `bundle.createUpdaterArtifacts`,
+and sign the artifacts with the matching private key outside the repo. The
+updater expects a signed-version artifact referenced by `latest.json` on
+this repository's latest GitHub release. A DMG alone is not an update feed.
 
 Edits, ratings and thumbnails are stored locally. The desktop library keeps
 paths, not copies of imported files. Reopen an original with the system picker
@@ -68,12 +80,21 @@ pnpm test
 pnpm exec playwright install webkit
 pnpm test:parity
 pnpm test:webkit
+pnpm test:stress
+cargo test --manifest-path src-tauri/Cargo.toml
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 ```
 
 The WebKit tests run against the production frontend. `tests/fixtures/ramp.dng`
 is a synthetic 192 x 128 uncompressed RGGB brightness ramp, not a camera photo.
+`test:stress` generates a 6000 x 4000 synthetic DNG in memory, checks decoded
+dimensions, non-flat pixels and Enhance, then returns to the library.
+For native timing, launch a new instance of the packaged executable with
+`PHOTOGRAPH_LAUNCH_PROBE=home` (or `photo` when opening a file). The test
+instance prints the elapsed time from Rust main to a frontend animation frame
+after mounting the home screen or rendering the image, and exits. This is
+not a measure of OS launch overhead or a guarantee of a cold filesystem cache.
 For the native checks, launch the packaged app offline, switch both themes,
 and open full-size camera RAWs with Finder drop and Command-O. Check cold launch
 time and memory across repeated opens before marking Phase 1 complete.

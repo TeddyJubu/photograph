@@ -44,7 +44,7 @@ const PHOTO_EXTENSIONS: &[&str] = &[
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
-fn is_supported_photo(path: &Path) -> bool {
+pub(crate) fn is_supported_photo(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .map(|extension| {

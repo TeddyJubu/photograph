@@ -11,6 +11,8 @@ keyring = { version = "3", features = ["apple-native"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
 tokio = { version = "1", features = ["macros", "sync", "time"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"

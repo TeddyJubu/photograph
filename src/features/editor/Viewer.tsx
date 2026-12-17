@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { Button } from '@ui-sdk/react/button'
 import { Toggle } from '@ui-sdk/react/toggle'
 import { Columns2, Contrast, Download, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
@@ -95,6 +96,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const steps = history.steps.slice(0, history.cursor + 1)
   const edited = history.cursor > 0 && steps.at(-1)?.label !== 'Reset'
 
+  useEffect(() => {
+    if (!ready || !isTauri()) return
+    const frame = requestAnimationFrame(() => void invoke('first_paint', { stage: 'photo' }))
+    return () => cancelAnimationFrame(frame)
+  }, [ready])
+
   function save(next: History) {
     cache(next)
     setHistory(next)
@@ -191,12 +198,39 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   }, [history, photo, state])
 
   useEffect(() => {
+    async function copyImage() {
+      try {
+        const output = await preview(image, history.recipe, 2560)
+        const png = await new Promise<Blob>((resolve, reject) => output.toBlob(
+          blob => blob ? resolve(blob) : reject(new Error('Cannot encode image')), 'image/png'))
+        if (isTauri()) await invoke('copy_image', await png.arrayBuffer())
+        else await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+        notify('Edited image copied')
+      } catch { notify('Could not copy the edited image. Try Export instead.') }
+    }
+    function command(event: Event) {
+      if (exporting) return
+      switch ((event as CustomEvent<string>).detail) {
+        case 'undo': undo(-1); break
+        case 'redo': undo(1); break
+        case 'fit': setZoom(false); break
+        case 'actual': setZoom(true); break
+        case 'export': setExporting(true); break
+        case 'darkroom': setDark(v => !v); break
+        case 'copy-image': void copyImage(); break
+        case 'reveal':
+          if ('path' in photo) void invoke('reveal_photo', { path: photo.path }).catch(() => notify('Could not reveal original.'))
+          else notify('This photo has no Finder location.')
+      }
+    }
     function down(event: KeyboardEvent) {
       if (exporting || event.defaultPrevented || (event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable], [role=slider], [role=tab]')) return
       const key = event.key.toLowerCase()
       const mod = event.metaKey || event.ctrlKey
+      if (mod && isTauri()) return
       if (mod && key === 'z') undo(event.shiftKey ? 1 : -1)
       else if (mod && key === 'e') setExporting(true)
+      else if (mod && key === 'c' && event.shiftKey) void copyImage()
       else if (mod && (key === '0' || key === '1')) setZoom(key === '1')
       else if (mod || event.altKey) return
       else if (key === 'd') setDark(value => !value)
@@ -211,10 +245,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     const up = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === '\\') setCompare(false) }
     const blur = () => setCompare(false)
     window.addEventListener('keydown', down)
+    window.addEventListener('photo-command', command)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('keydown', down)
+      window.removeEventListener('photo-command', command)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', blur)
     }

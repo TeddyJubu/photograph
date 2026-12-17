@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.photograph.app",
   "plugins": {
+    "updater": { "pubkey": "", "requireSignedVersion": true },
     "fs": { "scopeDroppedPaths": false }
   },
   "build": {
@@ -41,6 +42,22 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
+    "fileAssociations": [{
+      "name": "Photograph image",
+      "role": "Viewer",
+      "rank": "Alternate",
+      "contentTypes": [
+        "public.jpeg", "public.png", "org.webmproject.webp", "com.compuserve.gif",
+        "public.avif", "com.microsoft.bmp", "public.heic", "public.heif",
+        "public.camera-raw-image", "com.adobe.raw-image"
+      ],
+      "ext": [
+        "jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "heic", "heif",
+        "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "arq", "dng",
+        "raf", "orf", "ori", "rw2", "rwl", "pef", "srw", "x3f", "3fr", "fff",
+        "iiq", "mos", "erf", "kdc", "dcr", "dcs", "mrw", "mef", "gpr", "raw"
+      ]
+    }],
     "icon": ["icons/icon.icns", "icons/icon.png"],
     "macOS": { "minimumSystemVersion": "13.3" }
   }

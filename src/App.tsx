@@ -1,4 +1,5 @@
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Button } from '@ui-sdk/react/button'
@@ -24,7 +25,9 @@ export function App() {
   }
 
   function fromPaths(paths: string[]) {
-    show(paths.map(path => ({ name: path.split('/').pop()!, path })))
+    const items = paths.filter(path => extensions.includes(path.split('.').pop()!.toLowerCase()))
+    if (items.length) show(items.map(path => ({ name: path.split('/').pop()!, path })))
+    else setError('Choose a supported photo or camera RAW file.')
   }
 
   function fromFiles(files: FileList) {
@@ -41,10 +44,46 @@ export function App() {
     }
   }
 
-  useShortcut('mod+o', choose, { description: 'Open Photos' })
+  useShortcut(desktop ? null : 'mod+o', choose, { description: 'Open Photos' })
   useShortcut(photos.length ? 'Escape' : null, () => {
     if (!document.querySelector('dialog[open]')) show([])
   })
+
+  useEffect(() => {
+    if (!desktop) return
+    let live = true
+    const drain = async () => {
+      if (!live) return
+      try {
+        const paths = await invoke<string[]>('take_opened')
+        if (live && paths.length) fromPaths(paths)
+      } catch { setError('Could not receive Finder photos. Use Open Photos instead.') }
+    }
+    // Listen before draining: a file opened during startup is either queued
+    // already or triggers the listener, never lost between the two.
+    const opened = listen('photos-ready', drain).then(unlisten => {
+      void drain()
+      return unlisten
+    })
+    const menu = listen<string>('photo-command', ({ payload }) => {
+      if (!live) return
+      if ((payload === 'undo' || payload === 'redo') &&
+          document.activeElement?.matches('input, textarea, [contenteditable]')) {
+        document.execCommand(payload)
+      } else if (!document.querySelector('dialog[open]')) {
+        if (payload === 'open') void choose()
+        else window.dispatchEvent(new CustomEvent('photo-command', { detail: payload }))
+      }
+    })
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (live) void invoke('first_paint', { stage: 'home' })
+    }))
+    return () => {
+      live = false
+      cancelAnimationFrame(frame)
+      for (const subscription of [opened, menu]) void subscription.then(remove => remove())
+    }
+  }, [])
 
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {

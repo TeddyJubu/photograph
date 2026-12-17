@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:parity": "pnpm build && playwright test tests/parity",
     "test:webkit": "pnpm build && playwright test",
+    "test:stress": "pnpm build && PHOTOGRAPH_STRESS=1 playwright test tests/stress.spec.ts --workers=1",
+    "bundle:mac": "tauri build --bundles app,dmg",
     "tauri": "tauri"
   },
   "dependencies": {
