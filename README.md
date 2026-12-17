@@ -48,23 +48,34 @@ For the native checks, launch the packaged app offline, switch both themes,
 and open full-size camera RAWs with Finder drop and Command-O. Check cold launch
 time and memory across repeated opens before marking Phase 1 complete.
 
-## Phase 2: Canvas 2D parity
+## Phase 2: Engine parity
 
 `pnpm test:parity` runs just the engine comparisons; `pnpm test:webkit` includes
 them alongside the viewer tests. Both build the frontend first. After installing
 dependencies and WebKit, the tests need no internet connection.
 
-`tests/parity/` exposes the original `cpuRender` in a memory-only copy of the
-root `index.html` instead of booting its UI. WebKit runs that code and a separate
-Vite bundle of the TypeScript port on the same source pixels. The harness seeds
-grain per render and checks every RGBA byte in both before and after frames.
-Failures report the case, frame, first differing byte, maximum error and RMSE.
+`tests/parity/` exposes the original render functions in a memory-only copy
+of the root `index.html` instead of booting its UI. WebKit runs that code
+and a separate Vite bundle of the TypeScript port on the same source pixels.
+The fixtures use a tracked WebP thumbnail and a generated color ramp, not
+local JPEGs. Failures report the case, first differing byte, maximum error
+and RMSE.
 
-`EngineSession` owns a fresh recipe and tone LUT for each preview, thumbnail
-or export. It borrows the decoded source and renders to new canvases. The tests
-cover all 28 built-in looks plus neutral in the snapshot, tone and channel curves,
-crop and orientation, and interleaved sessions with different scene medians.
-They use a tracked WebP thumbnail and a generated color ramp, not local JPEGs.
+`EngineSession` borrows one immutable decoded bitmap and owns its recipe, tone
+LUT and GPU resources. `render2D` runs the reduced Canvas fallback; its tests
+seed grain and compare both before and after frames. `renderGL` runs a full
+offscreen WebGL2 pass and returns top-row-first RGBA8 bytes, like `readFinal`.
+Offscreen `v = 0` is the top; only the screen vertex shader flips Y. Alpha
+contains mask selection weight, not display opacity. Call `dispose()` when
+finished. After context loss the session can render again once WebGL signals
+restoration, without reopening the original.
 
-This is the reduced CPU pipeline only. It does not establish WebGL2, mask,
-heal, perspective, frame, RAW development or tiled export parity.
+The GPU suite requires WebGL2 with renderable RGBA16F targets. It checks both
+linear-light `gl16` and forced encoded `gl8` against the corresponding legacy
+mode, never a CPU substitute. Cases include looks, curves, HSL and grading,
+perspective, lens corrections, noise reduction, sharpening, masks, heal/clone,
+finishing effects, resize and interleaved sessions. Exact matches in the same
+WebKit runtime do not guarantee identical rounding across GPU drivers.
+
+This is an engine test path, not a replacement for the viewer. RAW development,
+automatic mask generation, frames, text and tiled export are not covered yet.
