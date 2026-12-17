@@ -29,13 +29,14 @@ The native [dialog](https://v2.tauri.app/plugin/dialog/) and
 [file system](https://v2.tauri.app/plugin/file-system/) plugins handle local reads.
 Vite stages the bundled FlashRaw worker and SIMD binary from `lib/flashraw`
 into `public/lib/flashraw` automatically. The viewer uses the legacy RGBA8
-display path; linear-light processing and editing await the engine port.
+display path. The Phase 2 engine is not wired into the viewer yet.
 
 ## Verify
 
 ```sh
 pnpm test
 pnpm exec playwright install webkit
+pnpm test:parity
 pnpm test:webkit
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
@@ -46,3 +47,24 @@ is a synthetic 192 x 128 uncompressed RGGB brightness ramp, not a camera photo.
 For the native checks, launch the packaged app offline, switch both themes,
 and open full-size camera RAWs with Finder drop and Command-O. Check cold launch
 time and memory across repeated opens before marking Phase 1 complete.
+
+## Phase 2: Canvas 2D parity
+
+`pnpm test:parity` runs just the engine comparisons; `pnpm test:webkit` includes
+them alongside the viewer tests. Both build the frontend first. After installing
+dependencies and WebKit, the tests need no internet connection.
+
+`tests/parity/` exposes the original `cpuRender` in a memory-only copy of the
+root `index.html` instead of booting its UI. WebKit runs that code and a separate
+Vite bundle of the TypeScript port on the same source pixels. The harness seeds
+grain per render and checks every RGBA byte in both before and after frames.
+Failures report the case, frame, first differing byte, maximum error and RMSE.
+
+`EngineSession` owns a fresh recipe and tone LUT for each preview, thumbnail
+or export. It borrows the decoded source and renders to new canvases. The tests
+cover all 28 built-in looks plus neutral in the snapshot, tone and channel curves,
+crop and orientation, and interleaved sessions with different scene medians.
+They use a tracked WebP thumbnail and a generated color ramp, not local JPEGs.
+
+This is the reduced CPU pipeline only. It does not establish WebGL2, mask,
+heal, perspective, frame, RAW development or tiled export parity.

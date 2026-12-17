@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:parity": "pnpm build && playwright test tests/parity",
     "test:webkit": "pnpm build && playwright test",
     "tauri": "tauri"
   },

@@ -3,6 +3,26 @@ import type { Recipe } from '../model/recipe'
 
 export const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v
 export const LUT_N = 1024
+export const PIVOT = 0.21716
+const FILM_W = 5
+const W2 = FILM_W * FILM_W
+
+export const toLin = (c: number) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+export function toSRGB(c: number) {
+  c = clamp(c, 0, 1)
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055
+}
+export const film = (s: number) => s * (1 + s / W2) / (1 + s)
+export function invFilm(d: number) {
+  const b = 1 - d
+  return 0.5 * W2 * (-b + Math.sqrt(b * b + 4 * d / W2))
+}
+
+export function wbGain(t: number, ti: number) {
+  const g = [Math.pow(2, 0.5 * t), Math.pow(2, -0.5 * ti), Math.pow(2, -0.7 * t)]
+  const n = g[0] * 0.2126 + g[1] * 0.7152 + g[2] * 0.0722
+  return [g[0] / n, g[1] / n, g[2] / n]
+}
 
 // Monotone cubic through sorted points (legacy index.html:2319).
 export function splineEval(pts: readonly (readonly [number, number])[]): (x: number) => number {
