@@ -1,14 +1,15 @@
 import { clamp } from '../math/color'
-import { rangeOf, type Recipe, type Sliders } from './recipe'
+import { rangeOf, type GradeZone, type Recipe, type Sliders } from './recipe'
 
 type Pair = readonly [number, number]
 type Adjustments = Readonly<Partial<Sliders>>
 type Family = keyof typeof MOODS
-type Look = Readonly<{
+export type Look = Readonly<{
   id: string
   name: string
   tag: string
   legacy?: boolean
+  mine?: boolean
   fam?: Family
   adj?: Adjustments
   fx?: Adjustments
@@ -125,8 +126,23 @@ const MOODS = {
 
 export const lookIds = LOOKS.map(look => look.id) as readonly string[]
 
+export function lookById(id: string): Look {
+  return LOOKS.find(look => look.id === id) ?? LOOKS[0]
+}
+
+// Legacy index.html:2417-2419. Each family adds its own OKLab shadow/highlight tint.
+const FAM_TONE: Partial<Record<Family, Pair>> = {
+  Warm: [0.012, 0.036], Cool: [-0.01, -0.036], Cinematic: [-0.042, -0.02], Night: [-0.004, -0.03],
+}
+
+export function lookTone(L: Look): [GradeZone, GradeZone, GradeZone] {
+  const t = !L.mine && L.fam ? FAM_TONE[L.fam] : undefined
+  const s = L.ts ?? [0, 0], h = L.th ?? [0, 0]
+  return [[s[0], s[1], 0], [h[0], h[1], 0], t ? [t[0], t[1], 0] : [0, 0, 0]]
+}
+
 export function effective(p: Recipe) {
-  const look = LOOKS.find(l => l.id === p.look) ?? LOOKS[0]
+  const look = lookById(p.look)
   const amount = p.look === 'none' ? 0 : p.lookAmt / 100
   const e = { ...p, _look: look, _a: amount }
 
