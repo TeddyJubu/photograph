@@ -307,18 +307,18 @@ export async function exportReplay(
     }
 
     const hold = async (recipe: Recipe, label: string, ms: number) => {
-      const t0 = Date.now()
+      const t0 = performance.now()
       do {
         throwIfAborted(signal)
         paint(recipe, label)
         await wait(80, signal)
         throwIfAborted(signal)
-      } while (Date.now() - t0 < ms)
+      } while (performance.now() - t0 < ms)
     }
 
     paint(raw, 'As shot')
     throwIfAborted(signal)
-    recorder.start()
+    recorder.start(1000)
     throwIfAborted(signal)
     await hold(raw, 'As shot', 800)
 

@@ -1,3 +1,5 @@
+import type { RawExifMeta } from '../exif'
+
 export interface RawRgba8Frame {
   width: number
   height: number
@@ -20,7 +22,7 @@ interface DecodeOptions {
 }
 
 export interface RawHandle {
-  metadata: { width: number; height: number; orientation?: number }
+  metadata: RawExifMeta & { width: number; height: number; orientation?: number }
   frameInfo: { compression?: string }
   decode(options: DecodeOptions & { output: 'rgba8'; highlights: 'blend'; previewFallback: true }): Promise<RawRgba8Frame>
   decode(options: DecodeOptions & { output: 'linear-rgb'; sampleType: 'f16'; highlights: 'reconstruct' }): Promise<RawLinearFrame>

@@ -45,8 +45,11 @@ Edits, ratings and thumbnails are stored locally. The desktop library keeps
 paths, not copies of imported files. Reopen an original with the system picker
 if the OS requires permission after a restart. Save sidecar writes a portable
 `.vignette.json` beside an authorized original only on request. Opening a photo
-uses the library first, then an adjacent sidecar. Browser imports may store
-the original in IndexedDB. Same-origin `safelight` and `lumens` libraries are
+uses the library first, then an adjacent sidecar. File > Load Sidecar imports
+an external recipe as an undoable edit without changing the local rating or
+flag. Replacing an existing sidecar requires confirmation. Browser imports
+and pathless desktop pastes may store the original in IndexedDB.
+Same-origin `safelight` and `lumens` libraries are
 read non-destructively, retaining the original databases for photo bytes.
 Do not clear site data if the browser holds your only copy.
 

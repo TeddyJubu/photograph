@@ -743,14 +743,13 @@ function CurveEditor({ recipe, channel, histVersion, getHist, onPreview, onCommi
 // ProPanel
 // ---------------------------------------------------------------------------
 
-export function ProPanel({ image, recipe, change, notify, tool, setTool, point, steps }: ProProps) {
+export function ProPanel({ image, recipe, change, notify, tool, setTool, point, steps, snaps, setSnaps }: ProProps) {
   const [sel, setSel] = useState(-1)
   const [tab, setTab] = useState<TabId>('masks')
   const [hslMode, setHslMode] = useState(0)
   const [curveCh, setCurveCh] = useState<CurveCh>('rgb')
   const [brush, setBrush] = useState<BrushState>({ size: 12, feather: 60, flow: 70, erase: false })
   const [healSize, setHealSize] = useState(2.2)
-  const [snaps, setSnaps] = useState<{ name: string; P: Recipe }[]>([])
   const [snapName, setSnapName] = useState('')
   const [clip, setClip] = useState({ sh: false, hi: false })
   const [scopeV, setScopeV] = useState(0)
@@ -1210,7 +1209,6 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
 
   useEffect(() => {
     lastSeq.current = -1
-    setSnaps([])
     setSnapName('')
     setSel(-1)
     cancelStroke()
@@ -1228,8 +1226,9 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
   // ----- snapshots and history -----
 
   function takeSnapshot() {
+    if (snaps.length >= 20) return notify('Delete a snapshot before adding another. Each photo can have 20.')
     const name = snapName.trim() || `Snapshot ${snaps.length + 1}`
-    setSnaps(list => [...list, { name, P: cloneRecipe(recipe) }])
+    setSnaps([...snaps, { name, P: cloneRecipe(recipe) }])
     setSnapName('')
     notify(`Snapshot taken: ${name}`)
   }
@@ -1241,7 +1240,7 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
 
   function deleteSnapshot(i: number) {
     const name = snaps[i]?.name
-    setSnaps(list => list.filter((_, k) => k !== i))
+    setSnaps(snaps.filter((_, k) => k !== i))
     if (name) notify(`Snapshot deleted: ${name}`)
   }
 

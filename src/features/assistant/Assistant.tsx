@@ -7,9 +7,20 @@ import { MAX_MASKS, type Mask, type Recipe } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import type { ProProps } from '../editor/contract'
 import { parseCards, PhotoSuggestion, systemPrompt, type Card } from './cards'
-import { limits, snapshot, suggestion, type Delta } from './context'
+import { applicableDelta, describePoint, limits, snapshot, suggestion, withSelection, type Delta } from './context'
 import { ProviderSettings, providers, type Provider } from './ProviderSettings'
 import './assistant.css'
+
+// Keep cards actionable for the selected mask: drop unsupported channels and
+// omit suggestions that would otherwise become a vibrance-only no-op.
+function targetCards(cards: Card[], selection?: Mask): Card[] {
+  if (!selection) return cards
+  return cards.flatMap(card => {
+    const delta = applicableDelta(card.delta, selection)
+    if (Object.keys(card.delta).length > 0 && Object.keys(delta).length === 0) return []
+    return [{ ...card, delta }]
+  })
+}
 
 type Props = {
   image: OpenPhoto
@@ -30,6 +41,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   const [message, setMessage] = useState('')
   const [cards, setCards] = useState<Card[]>([])
   const [selection, setSelection] = useState<Mask>()
+  const [target, setTarget] = useState<{ u: number; v: number }>()
   const [last, setLast] = useState<Recipe>()
   const active = useRef<symbol | null>(null)
   const scope = providers[provider]
@@ -43,6 +55,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   }
   useEffect(() => {
     setSelection(undefined)
+    setTarget(undefined)
     setCards([])
     setBusy(false)
     aim(false)
@@ -51,22 +64,45 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
 
   useEffect(() => {
     if (!point || !aiming) return
+    if (recipe.masks.length >= MAX_MASKS) {
+      setSelection(undefined)
+      setTarget(undefined)
+      setCards([])
+      preview()
+      setMessage('Remove a mask before selecting another area.')
+      return
+    }
     const session = new EngineSession(image.source)
     try {
       Object.assign(session.recipe, { ...recipe, masks: [...recipe.masks] })
       const mask = session.selectObject(point.u, point.v)
-      if (!mask) return setMessage('No clear edge found. Try a point closer to the center.')
+      if (!mask) {
+        setSelection(undefined)
+        setTarget(undefined)
+        setCards([])
+        preview()
+        setMessage('No clear edge found. Try a point closer to the center.')
+        return
+      }
+      const next = suggestion(withSelection(recipe, mask), { exposure: 0.9 }, mask)
       setSelection(mask)
+      setTarget({ u: point.u, v: point.v })
+      setCards([])
       setMessage('The highlighted area is selected. Only this area will change.')
       aim(false)
-      preview(suggestion({ ...recipe, masks: [...recipe.masks, mask] }, { exposure: 0.9 }, mask))
-    } catch { setMessage('Selection needs WebGL. Try again after restoring the preview.') }
-    finally { session.dispose() }
+      preview(next)
+    } catch {
+      setSelection(undefined)
+      setTarget(undefined)
+      setCards([])
+      preview()
+      setMessage('Selection needs WebGL. Try again after restoring the preview.')
+    } finally { session.dispose() }
   }, [point])
 
   function edit(delta: Delta) {
     return selection
-      ? suggestion({ ...recipe, masks: [...recipe.masks, selection] }, delta, selection)
+      ? suggestion(withSelection(recipe, selection), applicableDelta(delta, selection), selection)
       : suggestion(recipe, delta)
   }
 
@@ -76,6 +112,11 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     for (const key of Object.keys(limits) as (keyof Delta)[]) {
       const value = result.p[key] - recipe[key]
       if (value && (!selection || key in selection.adj)) delta[key] = +value.toFixed(2)
+    }
+    if (selection && !Object.keys(delta).length) {
+      setMessage('No local adjustment is available for the selected area.')
+      setCards([])
+      return
     }
     setMessage('Calculated on this device without a model.')
     setCards([{ kind: 'AdjustmentSuggestion', title: 'Balance light and color', note: result.caption, delta }])
@@ -93,19 +134,29 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     stream.onmessage = chunk => {
       if (active.current !== id || text.length >= 32768) return
       text += chunk
-      setCards(parseCards(text, true))
+      setCards(targetCards(parseCards(text, true), selection))
     }
     try {
-      const { jpeg, context } = await snapshot(image, recipe)
+      // Include the selected mask in the effective recipe so the bounded context
+      // counts it. Snapshot still renders with sel:-1 and sends no mask bytes.
+      const effective = withSelection(recipe, selection)
+      const { jpeg, context } = await snapshot(image, effective)
       if (active.current !== id) return
+      const pointText = describePoint(target)
+      const targetText = selection
+        ? `\nTarget: selected object only. Do not adjust vibrance.${pointText ? `\n${pointText}` : ''}`
+        : ''
       await invoke('assist', {
         provider, model: model.trim(), system: systemPrompt(), jpeg, stream,
-        prompt: `${prompt.trim()}\nCurrent adjustments: ${context}${selection ? '\nTarget: selected object only. Do not adjust vibrance.' : ''}`,
+        prompt: `${prompt.trim()}\nCurrent adjustments: ${context}${targetText}`,
       })
       if (active.current !== id) return
-      const result = parseCards(text, false)
+      const parsed = parseCards(text, false)
+      const result = targetCards(parsed, selection)
       setCards(result)
-      if (!result.length) setMessage('No usable suggestion returned. Try a different model or request.')
+      if (!result.length) setMessage(parsed.length
+        ? 'Vibrance cannot be adjusted on a selected area. Ask for another change.'
+        : 'No usable suggestion returned. Try a different model or request.')
     } catch {
       if (active.current === id) setMessage(scope.local
         ? 'Check that your local vision model is installed and running.'
@@ -128,10 +179,19 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
         setCards([])
         preview()
         setSelection(undefined)
+        setTarget(undefined)
         aim(!aiming && !selection)
       }}>{selection ? 'Clear selection' : aiming ? 'Click the photo to select' : 'Point and Say'}</Button>
     <ProviderSettings provider={provider} model={model} disabled={busy} onChange={(p, m) => {
-      setProvider(p); setModel(m); setMessage(''); setCards([]); preview()
+      stop()
+      setProvider(p)
+      setModel(m)
+      setBusy(false)
+      setMessage('')
+      setCards([])
+      setSelection(undefined)
+      setTarget(undefined)
+      preview()
     }} />
     <div className="assistant-row">
       {['Why does this look flat?', 'Make the subject pop', 'Fix harsh sky', 'Give me 3 vibes', 'Write alt text', 'Check expression'].map(text =>
@@ -147,9 +207,17 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     <p aria-live="polite">{busy ? 'Reading the photo…' : message}</p>
     {last === recipe && <Button onClick={undo}>Undo suggestion</Button>}
     {cards.map((card, i) => <PhotoSuggestion key={`${i}:${card.title}`} card={card} streaming={busy}
-      preview={delta => preview(delta ? edit(delta) : undefined)}
+      preview={delta => {
+        if (selection && !Object.keys(applicableDelta(delta, selection)).length) return preview()
+        preview(delta ? edit(delta) : undefined)
+      }}
       apply={delta => {
-        const next = edit(delta)
+        const patch = selection ? applicableDelta(delta, selection) : delta
+        if (selection && !Object.keys(patch).length) {
+          setMessage('Vibrance cannot be adjusted on a selected area.')
+          return
+        }
+        const next = edit(patch)
         stop()
         setLast(next)
         setMessage('')

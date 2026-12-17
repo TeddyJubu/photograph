@@ -65,12 +65,22 @@ export function App() {
       void drain()
       return unlisten
     })
+    const editingText = () => !!document.activeElement?.matches(
+      'input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true]')
+    let textFocus: boolean | undefined
+    function syncEditMenu() {
+      const focused = editingText()
+      if (focused === textFocus) return
+      textFocus = focused
+      void invoke('text_editing', { focused }).catch(() => { textFocus = undefined })
+    }
+    document.addEventListener('focusin', syncEditMenu)
+    document.addEventListener('focusout', syncEditMenu)
+    syncEditMenu()
     const menu = listen<string>('photo-command', ({ payload }) => {
       if (!live) return
-      if ((payload === 'undo' || payload === 'redo') &&
-          document.activeElement?.matches('input, textarea, [contenteditable]')) {
-        document.execCommand(payload)
-      } else if (!document.querySelector('dialog[open]')) {
+      if ((payload === 'undo' || payload === 'redo') && editingText()) return
+      if (!document.querySelector('dialog[open]')) {
         if (payload === 'open') void choose()
         else window.dispatchEvent(new CustomEvent('photo-command', { detail: payload }))
       }
@@ -80,6 +90,8 @@ export function App() {
     }))
     return () => {
       live = false
+      document.removeEventListener('focusin', syncEditMenu)
+      document.removeEventListener('focusout', syncEditMenu)
       cancelAnimationFrame(frame)
       for (const subscription of [opened, menu]) void subscription.then(remove => remove())
     }

@@ -1,3 +1,4 @@
+import type { Exif } from '../exif'
 import type { Source } from '../gl/engine'
 import type { RawFit } from './curve'
 
@@ -12,6 +13,7 @@ export type RawSource = {
 }
 
 export type DevelopedRaw = {
+  exif?: Exif
   bitmap: ImageBitmap
   hdr: RawSource | null
   origW: number

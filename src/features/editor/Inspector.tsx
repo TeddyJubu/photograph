@@ -1397,7 +1397,10 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
       return
     }
     try {
-      setVersions(ruleVersions(image.grid, recipeRef.current))
+      const current = recipeRef.current
+      setVersions(ruleVersions(image.grid, current).map(version => ({
+        ...version, p: { ...version.p, frame: current.frame, text: current.text },
+      })))
       setVersionRun(n => n + 1)
       setVersionsOpen(true)
     } catch {
@@ -1406,7 +1409,8 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
   }
 
   function applyVersion(version: RuleVersion) {
-    change(cloneRecipe(version.p), `Version: ${version.name}`, false)
+    const { frame, text, geo, masks, spots } = recipeRef.current
+    change(cloneRecipe({ ...version.p, frame, text, geo, masks, spots }), `Version: ${version.name}`, false)
     setVersionsOpen(false)
     notify(`Applied the ${version.name} version`)
   }

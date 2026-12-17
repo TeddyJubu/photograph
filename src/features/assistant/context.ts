@@ -43,6 +43,41 @@ function additive(current: number, delta: number, key: SliderKey): number {
   return next === 0 ? 0 : next
 }
 
+// Describe a Point-and-Say target using only normalized coordinates in the
+// cropped frame the user clicked. Extra point fields such as seq are ignored.
+export function describePoint(point?: { readonly u: number; readonly v: number } | null): string {
+  if (!point || !isFiniteNumber(point.u) || !isFiniteNumber(point.v)) return ''
+  const u = clamp(point.u, 0, 1)
+  const v = clamp(point.v, 0, 1)
+  return `Selected point in the cropped image (normalized coordinates): u=${u.toFixed(3)}, v=${v.toFixed(3)}.`
+}
+
+// Keep the selected mask in the effective recipe used for context and preview.
+// The shallow copy preserves mask identity, so id-less selections still match.
+export function withSelection(base: Recipe, selection?: Mask): Recipe {
+  if (!selection) return base
+  if (!Array.isArray(base.masks)) throw new RangeError('Recipe has no masks.')
+  if (base.masks.includes(selection)) return base
+  if (base.masks.length >= MAX_MASKS) throw new RangeError('Recipe exceeds the mask limit.')
+  return { ...base, masks: [...base.masks, selection] }
+}
+
+// Return only finite, recognized sliders that can change the target. MaskAdj
+// has no vibrance channel, so a vibrance-only delta becomes empty.
+export function applicableDelta(delta: Delta | null | undefined, selection?: Mask): Delta {
+  const patch = delta && typeof delta === 'object' ? delta : ({} as Delta)
+  const out: Delta = {}
+  const adj = selection?.adj as unknown as Record<string, number> | undefined
+  for (const key of SLIDER_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue
+    const value = patch[key]
+    if (!isFiniteNumber(value)) continue
+    if (selection && (!adj || !(key in adj))) continue
+    out[key] = value
+  }
+  return out
+}
+
 function findSelectedMask(masks: readonly Mask[], selection: Mask): number {
   const byReference = masks.indexOf(selection)
   if (byReference >= 0) return byReference

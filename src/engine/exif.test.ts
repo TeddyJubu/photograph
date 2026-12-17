@@ -200,8 +200,24 @@ describe('withExif', () => {
       { w: 10, h: 10 },
     )
     const second = await withExif(first, { exif: { make: 'New' } }, { w: 20, h: 20 })
-    const parsed = readExif(await second.arrayBuffer())
+    const bytes = await second.arrayBuffer()
+    const raw = new TextDecoder().decode(bytes)
+    expect(raw).not.toContain('OldCam')
+    expect(raw.split('Exif\0\0')).toHaveLength(2)
+    const parsed = readExif(bytes)
     expect(parsed).toEqual({ make: 'New', orientation: 1, software: 'Photograph' })
+  })
+
+  it('replaces multiple Exif segments without touching XMP or compressed image bytes', async () => {
+    const prior = await withExif(jpegBlob(), { exif: { make: 'Private' } }, { w: 1, h: 1 })
+    const exif = prior.slice(2, -2)
+    const xmp = new Uint8Array([255, 225, 0, 5, 88, 77, 80])
+    const scan = new Uint8Array([255, 218, 0, 2, 17, 255, 0, 225, 22, 255, 217])
+    const input = new Blob([prior.slice(0, 2), exif, xmp, exif, scan], { type: 'image/jpeg' })
+    const output = await withExif(input, {}, { w: 1, h: 1 })
+    const expected = await withExif(jpegBlob(), {}, { w: 1, h: 1 })
+    const clean = new Blob([expected.slice(0, -2), xmp, scan])
+    expect(new Uint8Array(await output.arrayBuffer())).toEqual(new Uint8Array(await clean.arrayBuffer()))
   })
 
   it('leaves non-JPEG blobs untouched', async () => {

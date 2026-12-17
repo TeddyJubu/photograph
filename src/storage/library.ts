@@ -10,10 +10,15 @@ import { sanitizeRecipe } from './sidecar'
  * preference migration `safelight.*` / `lumens.*` -> `photograph.*`.
  *
  * Desktop records carry `path`; originals stay on disk and are never copied
- * into IndexedDB. Browser records without a path may keep the original Blob in
- * the `blobs` store. Every recipe is run through `sanitizeRecipe` on write and
- * on read, and only known Entry fields are persisted.
+ * into IndexedDB. Pathless records (browser imports and pasted desktop images)
+ * may keep the original Blob in the `blobs` store. Legacy `fsrc` folder
+ * references stay relative associations and never become desktop paths.
+ * Every recipe and snapshot is run through `sanitizeRecipe` on write and on
+ * read, and only known Entry fields are persisted.
  */
+
+export type Snapshot = { name: string; P: Recipe }
+export type FolderSource = { root: string; path: string }
 
 export type Entry = {
   id: string
@@ -26,6 +31,10 @@ export type Entry = {
   rating: number
   flag: number
   label: string
+  vcOf?: string
+  snaps?: Snapshot[]
+  fsrc?: FolderSource
+  albums?: string[]
 }
 
 const DB_NAME = 'photograph-library'
@@ -84,6 +93,75 @@ function normalizeLabel(value: unknown): string {
   return typeof value === 'string' && LABELS.includes(value) ? value : ''
 }
 
+const MAX_SNAPSHOTS = 20
+const MAX_ALBUMS = 20
+
+// Legacy ids (photo ids, folder root ids, virtual-copy targets) are opaque
+// keys, never filesystem paths.
+function cleanIdRef(value: unknown): string | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined
+  const id = String(value).trim()
+  if (!id || id.length > 200 || id === '.' || id === '..') return undefined
+  if (/[\0-\x1f\x7f/\\]/.test(id)) return undefined
+  return id
+}
+
+// Legacy fsrc.path is relative to a linked folder handle. Reject absolute
+// paths, drive paths and traversal so it can never be mistaken for a desktop
+// original path.
+function cleanRelativePath(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value || value.length > 1024) return undefined
+  if (/[\0-\x1f\x7f]/.test(value)) return undefined
+  if (value.startsWith('/') || value.startsWith('\\') || /^[A-Za-z]:/.test(value)) return undefined
+  const parts = value.split(/[\\/]/)
+  if (parts.some(part => !part || part === '.' || part === '..')) return undefined
+  return value
+}
+
+function cleanFolderSource(value: unknown): FolderSource | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const raw = value as RawRecord
+  const root = cleanIdRef(raw.root)
+  const path = cleanRelativePath(raw.path)
+  return root && path ? { root, path } : undefined
+}
+
+function cleanSnapshots(value: unknown): Snapshot[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: Snapshot[] = []
+  for (const item of value.slice(0, MAX_SNAPSHOTS)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const snap = item as RawRecord
+    out.push({
+      name: String(snap.name ?? 'Snapshot').slice(0, 40),
+      P: sanitize(snap.P ?? snap.recipe),
+    })
+  }
+  return out.length ? out : undefined
+}
+
+function cleanAlbums(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: string[] = []
+  for (const item of value.slice(0, MAX_ALBUMS)) {
+    const name = String(item ?? '').trim().slice(0, 80)
+    if (name && !out.includes(name)) out.push(name)
+  }
+  return out.length ? out : undefined
+}
+
+function withAssociations(out: Entry, raw: RawRecord): Entry {
+  const vcOf = cleanIdRef(raw.vcOf)
+  if (vcOf && vcOf !== out.id) out.vcOf = vcOf
+  const fsrc = cleanFolderSource(raw.fsrc)
+  if (fsrc) out.fsrc = fsrc
+  const snaps = cleanSnapshots(raw.snaps)
+  if (snaps) out.snaps = snaps
+  const albums = cleanAlbums(raw.albums)
+  if (albums) out.albums = albums
+  return out
+}
+
 function cleanEntry(input: Entry): Entry {
   const id = typeof input?.id === 'string' ? input.id.trim() : ''
   if (!id) throw new Error('Library entry id is required')
@@ -100,7 +178,7 @@ function cleanEntry(input: Entry): Entry {
   if (typeof input.path === 'string' && input.path) out.path = input.path
   if (typeof input.url === 'string' && input.url) out.url = input.url
   if (typeof Blob !== 'undefined' && input.thumb instanceof Blob) out.thumb = input.thumb
-  return out
+  return withAssociations(out, input as unknown as RawRecord)
 }
 
 function rowToEntry(raw: unknown): Entry | null {
@@ -119,14 +197,9 @@ function rowToEntry(raw: unknown): Entry | null {
     label: normalizeLabel(r.label),
   }
   if (typeof r.path === 'string' && r.path) out.path = r.path
-  else if (r.fsrc && typeof r.fsrc === 'object') {
-    const fsrc = r.fsrc as RawRecord
-    if (typeof fsrc.path === 'string' && fsrc.path) out.path = fsrc.path
-    else if (typeof fsrc.root === 'string' && fsrc.root) out.path = fsrc.root
-  }
   if (typeof r.url === 'string' && r.url) out.url = r.url
-  out.thumb = unpack(r.thumb)
-  return out
+  out.thumb = unpack(r.thumb) ?? unpack(r.thumb0)
+  return withAssociations(out, r)
 }
 
 function legacyToEntry(raw: unknown): Entry | null {
@@ -144,15 +217,11 @@ function legacyToEntry(raw: unknown): Entry | null {
     flag: clampInt(r.flag, -1, 1),
     label: normalizeLabel(r.label),
   }
-  if (typeof r.path === 'string' && r.path) out.path = r.path
-  else if (r.fsrc && typeof r.fsrc === 'object') {
-    const fsrc = r.fsrc as RawRecord
-    if (typeof fsrc.path === 'string' && fsrc.path) out.path = fsrc.path
-    else if (typeof fsrc.root === 'string' && fsrc.root) out.path = fsrc.root
-  }
-  if (typeof r.url === 'string' && r.url) out.url = r.url
+  // Legacy index.html records have no desktop path: browser originals live in
+  // `blobs`, while folder photos carry only a relative `fsrc` association.
+  // Do not promote arbitrary legacy path/url fields into filesystem paths.
   out.thumb = unpack(r.thumb) ?? unpack(r.thumb0)
-  return out
+  return withAssociations(out, r)
 }
 
 function openCurrent(): Promise<IDBDatabase | null> {
@@ -244,7 +313,9 @@ async function migrateLegacy(db: IDBDatabase) {
         if (existing.has(String(row.id))) continue
         const entry = legacyToEntry(row)
         if (!entry || entry.updated < (staged.get(entry.id)?.entry.updated ?? -Infinity)) continue
-        staged.set(entry.id, { entry, origin, key: String(row.blob ?? entry.id) })
+        const blob = typeof row.blob === 'string' && row.blob ? row.blob
+          : typeof row.blob === 'number' && Number.isFinite(row.blob) ? String(row.blob) : entry.id
+        staged.set(entry.id, { entry, origin, key: blob })
       }
     } finally { legacy.close() }
   }
@@ -325,19 +396,21 @@ export async function listEntries(): Promise<Entry[]> {
 }
 
 /**
- * Saves (or replaces) one entry. Recipes are sanitized and only known fields
- * are stored. `original` is kept in the browser `blobs` store only when the
- * entry has no desktop `path`; path records never store originals.
+ * Saves (or replaces) one entry. Recipes and snapshots are sanitized and only
+ * known fields are stored. `original` is kept in the `blobs` store only when
+ * the entry has no desktop `path`; path records never store originals and any
+ * collision with an existing pathless original is rejected, not deleted.
  */
 export async function saveEntry(entry: Entry, original?: Blob): Promise<void> {
   const clean = cleanEntry(entry)
   await ensure()
   const keepOriginal = !clean.path && typeof Blob !== 'undefined' && original instanceof Blob
   const db = current
+  const collision = 'This ID already belongs to an imported original.'
   if (!db) {
+    if (clean.path && memBlobs.has(clean.id)) throw new Error(collision)
     memPhotos.set(clean.id, clean)
-    if (clean.path) memBlobs.delete(clean.id)
-    else if (keepOriginal) memBlobs.set(clean.id, original as Blob)
+    if (keepOriginal) memBlobs.set(clean.id, original as Blob)
     return
   }
   const thumb = await pack(clean.thumb)
@@ -350,30 +423,73 @@ export async function saveEntry(entry: Entry, original?: Blob): Promise<void> {
       reject(error)
       return
     }
-    tx.objectStore(PHOTOS).put({ ...clean, thumb })
-    if (bytes) tx.objectStore(BLOBS).put(bytes, clean.id)
+    const photos = tx.objectStore(PHOTOS), blobs = tx.objectStore(BLOBS)
+    if (clean.path) {
+      const check = blobs.getKey(clean.id)
+      check.onsuccess = () => {
+        if (check.result !== undefined) {
+          reject(new Error(collision))
+          tx.abort()
+        } else photos.put({ ...clean, thumb })
+      }
+    } else {
+      photos.put({ ...clean, thumb })
+      if (bytes) blobs.put(bytes, clean.id)
+    }
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error || new Error('Library write aborted'))
   })
 }
 
-/** Returns the stored original Blob for a browser record, if one exists. */
+function legacyLink(raw: unknown): { origin: (typeof LEGACY_DBS)[number]; key: string } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  if (typeof Blob !== 'undefined' && raw instanceof Blob) return undefined
+  if (raw instanceof ArrayBuffer) return undefined
+  const record = raw as RawRecord
+  if (typeof record.origin !== 'string' || !(LEGACY_DBS as readonly string[]).includes(record.origin)) return undefined
+  if (typeof record.key !== 'string' || !record.key) return undefined
+  return { origin: record.origin as (typeof LEGACY_DBS)[number], key: record.key }
+}
+
+async function originalFromLegacy(origin: (typeof LEGACY_DBS)[number], key: string): Promise<Blob | undefined> {
+  const legacy = await openLegacy(origin)
+  if (!legacy) return undefined
+  try {
+    if (!legacy.objectStoreNames.contains(BLOBS)) return undefined
+    return unpack(await read(legacy.transaction(BLOBS).objectStore(BLOBS).get(key)))
+  } finally { legacy.close() }
+}
+
+async function resolveOriginal(key: string, seen: Set<string>): Promise<Blob | undefined> {
+  if (!key || seen.has(key) || seen.size > 20) return undefined
+  seen.add(key)
+  const db = current
+  if (!db) {
+    const entry = memPhotos.get(key)
+    if (entry?.path) return undefined
+    const blob = memBlobs.get(key)
+    if (blob) return blob
+    return entry?.vcOf ? resolveOriginal(entry.vcOf, seen) : undefined
+  }
+  const raw = await read(db.transaction(PHOTOS).objectStore(PHOTOS).get(key))
+  const row = raw && typeof raw === 'object' ? raw as RawRecord : undefined
+  if (typeof row?.path === 'string' && row.path) return undefined
+  const stored = await read(db.transaction(BLOBS).objectStore(BLOBS).get(key))
+  const link = legacyLink(stored)
+  const blob = link ? await originalFromLegacy(link.origin, link.key) : unpack(stored)
+  if (blob) return blob
+  const vcOf = cleanIdRef(row?.vcOf)
+  return vcOf ? resolveOriginal(vcOf, seen) : undefined
+}
+
+/**
+ * Returns the stored original Blob for a pathless record, if one exists.
+ * Legacy virtual copies fall back to their source photo's original.
+ */
 export async function originalFor(id: string): Promise<Blob | undefined> {
   await ensure()
-  const key = String(id)
-  if (memBlobs.has(key)) return memBlobs.get(key)
-  const db = current
-  if (!db) return undefined
-  const stored = await read(db.transaction(BLOBS).objectStore(BLOBS).get(key))
-  if (!stored || !LEGACY_DBS.includes(stored.origin)) return unpack(stored)
-  const legacy = await openLegacy(stored.origin)
-  if (!legacy) return
-  try {
-    if (legacy.objectStoreNames.contains(BLOBS)) {
-      return unpack(await read(legacy.transaction(BLOBS).objectStore(BLOBS).get(stored.key)))
-    }
-  } finally { legacy.close() }
+  return resolveOriginal(String(id), new Set())
 }
 
 /**

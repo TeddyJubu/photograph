@@ -64,6 +64,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             first_paint,
             copy_image,
+            menus::text_editing,
             finder::take_opened,
             finder::reveal_photo,
             assistant::assist,
@@ -80,11 +81,11 @@ fn main() {
             // The plugin's default drop handler also grants recursive directory access.
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 let scope = window.fs_scope();
-                for path in paths.iter().filter(|path| {
-                    library::is_supported_photo(path)
-                        && path.symlink_metadata().is_ok_and(|m| m.is_file())
-                }) {
-                    let _ = scope.allow_file(path);
+                for path in paths
+                    .iter()
+                    .filter_map(|path| library::canonical_supported_photo(path))
+                {
+                    let _ = scope.allow_file(&path);
                 }
             }
         })

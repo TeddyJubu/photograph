@@ -1,5 +1,27 @@
-use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Wry};
+use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItemBuilder, Submenu, SubmenuBuilder};
+use tauri::{AppHandle, Manager, Wry};
+
+struct EditMenus {
+    photo: Submenu<Wry>,
+    text: Submenu<Wry>,
+}
+
+// AppKit needs the standard responder-chain items for the focused text field.
+#[tauri::command]
+pub fn text_editing(app: AppHandle, focused: bool) -> Result<(), String> {
+    let menu = app.menu().ok_or("Menu unavailable")?;
+    let edit = app.state::<EditMenus>();
+    let (old, new) = if focused {
+        (&edit.photo, &edit.text)
+    } else {
+        (&edit.text, &edit.photo)
+    };
+    if menu.get(old.id()).is_some() {
+        menu.insert(new, 2).map_err(|e| e.to_string())?;
+        menu.remove(old).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
 
 /// Build the native macOS menu bar.
 ///
@@ -40,6 +62,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let file_menu = SubmenuBuilder::new(app, "File")
         .item(&open)
+        .item(&MenuItemBuilder::with_id("load-sidecar", "Load Sidecar").build(app)?)
         .item(&export)
         .separator()
         .item(&reveal)
@@ -57,17 +80,28 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .accelerator("CmdOrCtrl+Shift+C")
         .build(app)?;
 
-    let edit_menu = SubmenuBuilder::new(app, "Edit")
-        .item(&undo)
-        .item(&redo)
-        .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
-        .separator()
-        .item(&copy_image)
-        .build()?;
+    let edit_menu = |text: bool| {
+        let builder = SubmenuBuilder::new(app, "Edit");
+        let builder = if text {
+            builder.undo().redo()
+        } else {
+            builder.item(&undo).item(&redo)
+        };
+        builder
+            .separator()
+            .cut()
+            .copy()
+            .paste()
+            .select_all()
+            .separator()
+            .item(&copy_image)
+            .build()
+    };
+    let photo = edit_menu(false)?;
+    app.manage(EditMenus {
+        photo: photo.clone(),
+        text: edit_menu(true)?,
+    });
 
     let fit = MenuItemBuilder::with_id("fit", "Fit")
         .accelerator("CmdOrCtrl+0")
@@ -98,7 +132,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     MenuBuilder::new(app)
         .item(&app_menu)
         .item(&file_menu)
-        .item(&edit_menu)
+        .item(&photo)
         .item(&view_menu)
         .item(&window_menu)
         .build()

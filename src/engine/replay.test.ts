@@ -76,6 +76,7 @@ type RecorderInstance = {
   mimeType: string
   options: { mimeType: string; videoBitsPerSecond: number }
   started: number
+  timeslice?: number
   stopped: number
   ondataavailable: ((event: { data: Blob | null }) => void) | null
   onerror: ((event: { error?: unknown }) => void) | null
@@ -177,7 +178,9 @@ function setup(options: SetupOptions = {}): Harness {
         this.mimeType = options.recorderMimeType ?? init.mimeType
         recorders.push(this as unknown as RecorderInstance)
       }
-      start() {
+      timeslice?: number
+      start(timeslice?: number) {
+        this.timeslice = timeslice
         this.state = 'recording'
         this.started++
       }
@@ -411,6 +414,8 @@ describe('exportReplay', () => {
     expect(h.captureStream).toHaveBeenCalledWith(30)
     expect(h.recorders).toHaveLength(1)
     const rec = h.recorders[0]
+    expect(rec.timeslice).toBeGreaterThan(0)
+    expect(rec.timeslice).toBeLessThanOrEqual(1000)
     expect(rec.options).toEqual({ mimeType: 'video/mp4;codecs=avc1', videoBitsPerSecond: 5e6 })
     expect(rec.state).toBe('inactive')
     expect(rec.stopped).toBe(1)

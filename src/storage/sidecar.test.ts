@@ -3,6 +3,7 @@ import { MAX_MASKS, MAX_SPOTS, MASK_RES, newMask, newRecipe } from '../engine/mo
 import { parseSidecar, sanitizeRecipe, serializeSidecar, type Edits } from './sidecar'
 
 const MASK_BYTES = MASK_RES * MASK_RES
+const MASK_B64_MAX = Math.ceil(MASK_BYTES / 3) * 4
 const raster = (seed = 1) => {
   const out = new Uint8Array(MASK_BYTES)
   for (let i = 0; i < out.length; i += 997) out[i] = (i + seed) & 0xff
@@ -148,11 +149,12 @@ describe('sanitizeRecipe', () => {
     })
   })
 
-  test('sanitizes masks per type, caps at MAX_MASKS, and rejects brush/invalid', () => {
+  test('sanitizes masks per type, preserves brush, caps at MAX_MASKS, and rejects invalid', () => {
+    const brushRaster = raster(2)
     const r = sanitizeRecipe({
       masks: [
         null,
-        { type: 'brush', raster: raster() },
+        { type: 'brush', raster: brushRaster, base: raster(3), refined: true, edgeShift: 80, edgeFeather: -4, extra: true },
         { type: 'linear', p0: [9, -9], p1: [0.2, 0.4], opacity: 200, op: 'sub', touch: 1, name: 'N'.repeat(60), extra: true },
         { type: 'radial', c: [0.1, 0.2], r: [0, 9], rot: 400, feather: -5 },
         { type: 'sky', feather: 200 },
@@ -162,24 +164,28 @@ describe('sanitizeRecipe', () => {
         ...Array.from({ length: MAX_MASKS }, (_, i) => ({ type: 'linear', name: `m${i}` })),
       ],
     })
-    expect(r.masks).toHaveLength(MAX_MASKS - 2)
-    expect(r.masks.some(m => m.type === 'brush')).toBe(false)
+    expect(r.masks).toHaveLength(MAX_MASKS - 1)
+    expect(r.masks.some(m => m.type === 'brush')).toBe(true)
     const capped = sanitizeRecipe({
       masks: Array.from({ length: MAX_MASKS + 3 }, () => ({ type: 'linear' })),
     })
     expect(capped.masks).toHaveLength(MAX_MASKS)
 
     expect(r.masks[0]).toMatchObject({
-      type: 'linear', p0: [2, -1], p1: [0.2, 0.4], opacity: 100, op: 'sub', touch: true, name: 'N'.repeat(40),
+      type: 'brush', raster: brushRaster, refined: true, edgeShift: 50, edgeFeather: 0,
     })
     expect('extra' in r.masks[0]).toBe(false)
-    expect(r.masks[1]).toMatchObject({ type: 'radial', c: [0.1, 0.2], r: [0.01, 3], rot: 180, feather: 0 })
-    expect(r.masks[2]).toMatchObject({ type: 'sky', feather: 100 })
-    expect(r.masks[3]).toMatchObject({ type: 'subject', invert: true, on: false })
-    expect(r.masks[3].adj).toMatchObject({ exposure: 4, noise: 0, blur: 100, clarity: 100 })
-    expect('bogus' in r.masks[3].adj).toBe(false)
-    expect(r.masks[4]).toMatchObject({ type: 'lum', lo: 80, hi: 80, smooth: 100 })
-    expect(r.masks[5]).toMatchObject({ type: 'color', lab: [1, -0.5, 0.5], tol: 1 })
+    expect(r.masks[1]).toMatchObject({
+      type: 'linear', p0: [2, -1], p1: [0.2, 0.4], opacity: 100, op: 'sub', touch: true, name: 'N'.repeat(40),
+    })
+    expect('extra' in r.masks[1]).toBe(false)
+    expect(r.masks[2]).toMatchObject({ type: 'radial', c: [0.1, 0.2], r: [0.01, 3], rot: 180, feather: 0 })
+    expect(r.masks[3]).toMatchObject({ type: 'sky', feather: 100 })
+    expect(r.masks[4]).toMatchObject({ type: 'subject', invert: true, on: false })
+    expect(r.masks[4].adj).toMatchObject({ exposure: 4, noise: 0, blur: 100, clarity: 100 })
+    expect('bogus' in r.masks[4].adj).toBe(false)
+    expect(r.masks[5]).toMatchObject({ type: 'lum', lo: 80, hi: 80, smooth: 100 })
+    expect(r.masks[6]).toMatchObject({ type: 'color', lab: [1, -0.5, 0.5], tol: 1 })
   })
 
   test('preserves typed-array rasters/base and edge settings, drops wrong-sized arrays', () => {
@@ -273,20 +279,79 @@ describe('serializeSidecar / parseSidecar', () => {
     expect(parsed.label).toBe('green')
     expect(parsed.recipe.masks[0].raster).toBeInstanceOf(Uint8Array)
     expect(parsed.recipe.masks[0].base).toBeInstanceOf(Uint8Array)
-    expect(Array.from(parsed.recipe.masks[0].raster!)).toEqual(Array.from(ras))
-    expect(Array.from(parsed.recipe.masks[0].base!)).toEqual(Array.from(base))
+    expect(Buffer.compare(parsed.recipe.masks[0].raster!, ras)).toBe(0)
+    expect(Buffer.compare(parsed.recipe.masks[0].base!, base)).toBe(0)
     expect(parsed.recipe).toEqual(recipe)
 
     // A second pass is stable after typed arrays become base64 on the wire.
     expect(parseSidecar(serializeSidecar(parsed))).toEqual(parsed)
   })
 
-  test('drops brush masks from sidecars while keeping supported masks', () => {
+  test('roundtrips Pro brush, object and skin masks with rasters and bases', () => {
     const recipe = newRecipe()
-    recipe.masks = [newMask('brush', { raster: raster() }), newMask('sky')]
-    const parsed = parseSidecar(serializeSidecar({ recipe, rating: 0, flag: 0, label: '' }))
-    expect(parsed.recipe.masks).toHaveLength(1)
-    expect(parsed.recipe.masks[0].type).toBe('sky')
+    recipe.exposure = 1.25
+    recipe.look = 'pacific'
+    const brushRaster = raster(5)
+    const objectRaster = raster(9)
+    const objectBase = raster(13)
+    const skinRaster = raster(17)
+    const skinBase = raster(21)
+    const brush = newMask('brush', { raster: brushRaster })
+    const object = newMask('brush', {
+      name: 'Object', raster: objectRaster, base: objectBase, refined: true, edgeShift: 0, edgeFeather: 0,
+    })
+    const skin = newMask('brush', {
+      name: 'Skin', raster: skinRaster, base: skinBase, refined: true, edgeShift: 12, edgeFeather: 7,
+    })
+    const linear = newMask('linear', { p0: [0.1, 0.2], p1: [0.8, 0.9], op: 'sub' })
+    linear.adj.exposure = -0.5
+    const sky = newMask('sky')
+    recipe.masks = [brush, object, skin, linear, sky]
+
+    const edits: Edits = { recipe, rating: 2, flag: 1, label: 'blue' }
+    const text = serializeSidecar(edits)
+    const raw = JSON.parse(text)
+    expect(raw.recipe.masks).toHaveLength(5)
+    expect(raw.recipe.masks.map((m: { type: string }) => m.type)).toEqual(['brush', 'brush', 'brush', 'linear', 'sky'])
+    expect(typeof raw.recipe.masks[0].raster).toBe('string')
+    expect(raw.recipe.masks[0].raster.length).toBe(MASK_B64_MAX)
+    expect(raw.recipe.masks[0].base).toBeUndefined()
+    expect(typeof raw.recipe.masks[1].raster).toBe('string')
+    expect(typeof raw.recipe.masks[1].base).toBe('string')
+    expect(typeof raw.recipe.masks[2].raster).toBe('string')
+    expect(typeof raw.recipe.masks[2].base).toBe('string')
+
+    const parsed = parseSidecar(text)
+    expect(parsed.rating).toBe(2)
+    expect(parsed.flag).toBe(1)
+    expect(parsed.label).toBe('blue')
+    expect(parsed.recipe.exposure).toBe(1.25)
+    expect(parsed.recipe.look).toBe('pacific')
+    expect(parsed.recipe.masks).toHaveLength(5)
+    expect(parsed.recipe.masks[0]).toMatchObject({ type: 'brush', name: 'Brush', on: true, opacity: 100 })
+    expect(parsed.recipe.masks[0].raster).toBeInstanceOf(Uint8Array)
+    expect(Buffer.compare(parsed.recipe.masks[0].raster!, brushRaster)).toBe(0)
+    expect(parsed.recipe.masks[0].base).toBeUndefined()
+    expect(parsed.recipe.masks[1]).toMatchObject({
+      type: 'brush', name: 'Object', refined: true, edgeShift: 0, edgeFeather: 0,
+    })
+    expect(Buffer.compare(parsed.recipe.masks[1].raster!, objectRaster)).toBe(0)
+    expect(Buffer.compare(parsed.recipe.masks[1].base!, objectBase)).toBe(0)
+    expect(parsed.recipe.masks[2]).toMatchObject({
+      type: 'brush', name: 'Skin', refined: true, edgeShift: 12, edgeFeather: 7,
+    })
+    expect(Buffer.compare(parsed.recipe.masks[2].raster!, skinRaster)).toBe(0)
+    expect(Buffer.compare(parsed.recipe.masks[2].base!, skinBase)).toBe(0)
+    expect(parsed.recipe.masks[3]).toMatchObject({ type: 'linear', op: 'sub', p0: [0.1, 0.2], p1: [0.8, 0.9] })
+    expect(parsed.recipe.masks[3].adj.exposure).toBe(-0.5)
+    expect(parsed.recipe.masks[4].type).toBe('sky')
+    expect(parsed.recipe).toEqual(recipe)
+
+    // Serialized base64 masks are validated and accepted on write as well as read.
+    expect(sanitizeRecipe(raw.recipe)).toEqual(parsed.recipe)
+    const rewired = { recipe: raw.recipe, rating: 2, flag: 1, label: 'blue' } as unknown as Edits
+    expect(parseSidecar(serializeSidecar(rewired))).toEqual(parsed)
+    expect(parseSidecar(serializeSidecar(parsed))).toEqual(parsed)
   })
 
   test('imports v1 and legacy .vignette.json sidecars', () => {
@@ -359,16 +424,32 @@ describe('serializeSidecar / parseSidecar', () => {
   test('rejects bad base64 rasters and bounds malformed serialization input', () => {
     const recipe = newRecipe()
     const wire = (v: string) => v as unknown as Uint8Array
+    const goodRaster = raster(41)
+    const goodBase = raster(43)
     recipe.masks = [
       newMask('sky', { raster: wire('not base64') }),
       newMask('subject', { raster: wire('!'.repeat(Math.ceil(MASK_BYTES / 3) * 4)) }),
       newMask('linear', { raster: wire('AAAA') }),
+      newMask('brush', { raster: goodRaster, base: wire('AAAA') }),
+      newMask('brush', { name: 'Object', raster: wire('not base64'), base: goodBase }),
+      newMask('brush', { name: 'Skin', raster: new Uint8Array(12), base: new Uint8Array(12) }),
+      newMask('brush', { name: 'Oversized', raster: wire('A'.repeat(MASK_B64_MAX + 4)), base: wire('A'.repeat(MASK_B64_MAX + 4)) }),
     ]
     const parsed = parseSidecar(serializeSidecar({ recipe, rating: 0, flag: 0, label: '' }))
-    expect(parsed.recipe.masks).toHaveLength(3)
+    expect(parsed.recipe.masks).toHaveLength(7)
     expect(parsed.recipe.masks[0].raster).toBeUndefined()
     expect(parsed.recipe.masks[1].raster).toBeUndefined()
     expect(parsed.recipe.masks[2].raster).toBeUndefined()
+    expect(parsed.recipe.masks[3].type).toBe('brush')
+    expect(Buffer.compare(parsed.recipe.masks[3].raster!, goodRaster)).toBe(0)
+    expect(parsed.recipe.masks[3].base).toBeUndefined()
+    expect(parsed.recipe.masks[4].type).toBe('brush')
+    expect(parsed.recipe.masks[4].raster).toBeUndefined()
+    expect(Buffer.compare(parsed.recipe.masks[4].base!, goodBase)).toBe(0)
+    expect(parsed.recipe.masks[5].raster).toBeUndefined()
+    expect(parsed.recipe.masks[5].base).toBeUndefined()
+    expect(parsed.recipe.masks[6].raster).toBeUndefined()
+    expect(parsed.recipe.masks[6].base).toBeUndefined()
 
     const hostile = {
       recipe: { exposure: Number.POSITIVE_INFINITY, masks: [{ type: 'sky', raster: 'x'.repeat(10_000_000) }] },

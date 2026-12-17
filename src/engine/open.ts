@@ -33,7 +33,7 @@ async function decode(photo: Photo, signal: AbortSignal, long: number, maxTex: n
     const raw = await developRaw(new Uint8Array(await blob.arrayBuffer()), signal, { long, maxTex, eightBit: cpu })
     try {
       return {
-        source: sourceOfDecoded(raw, long || maxTex), bitmap: raw.bitmap,
+        source: { ...sourceOfDecoded(raw, long || maxTex), exif: raw.exif }, bitmap: raw.bitmap,
         label: raw.preview ? 'Camera preview only' : 'RAW',
       }
     } catch (error) {

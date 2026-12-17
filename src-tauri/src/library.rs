@@ -13,7 +13,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_fs::FsExt;
 
 /// Current sidecar suffix appended to the original photo's file name.
@@ -55,6 +55,31 @@ pub(crate) fn is_supported_photo(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Validates that `path` is an existing, supported, regular non-symlink photo
+/// and returns its canonical path. Leaf symlinks are rejected before resolving
+/// aliased parent directories (such as `/tmp` on macOS), so scopes and queues
+/// always receive the real file path.
+pub(crate) fn canonical_supported_photo(path: &Path) -> Option<PathBuf> {
+    if path.as_os_str().is_empty() || !is_supported_photo(path) {
+        return None;
+    }
+    let metadata = fs::symlink_metadata(path).ok()?;
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() || !file_type.is_file() {
+        return None;
+    }
+    let canonical = fs::canonicalize(path).ok()?;
+    if !is_supported_photo(&canonical) {
+        return None;
+    }
+    let canonical_metadata = fs::symlink_metadata(&canonical).ok()?;
+    let canonical_type = canonical_metadata.file_type();
+    if canonical_type.is_symlink() || !canonical_type.is_file() {
+        return None;
+    }
+    Some(canonical)
+}
+
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut raw = OsString::from(path.as_os_str());
     raw.push(suffix);
@@ -75,22 +100,10 @@ fn resolve_scoped_original(
     if !is_supported_photo(path) {
         return Err("Sidecars are only available for supported photo files.".to_owned());
     }
-    if !is_scoped(path) {
+    let canonical = canonical_supported_photo(path)
+        .ok_or("Sidecars require an accessible regular photo, not a link or folder.")?;
+    if !is_scoped(&canonical) {
         return Err("That photo is outside the files and folders you allowed.".to_owned());
-    }
-    let metadata =
-        fs::symlink_metadata(path).map_err(|_| "The photo is no longer accessible.".to_owned())?;
-    if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-        return Err(
-            "Sidecars are only available for regular photo files, not links or folders.".to_owned(),
-        );
-    }
-    let canonical =
-        fs::canonicalize(path).map_err(|_| "The photo is no longer accessible.".to_owned())?;
-    let canonical_metadata = fs::symlink_metadata(&canonical)
-        .map_err(|_| "The photo is no longer accessible.".to_owned())?;
-    if !canonical_metadata.file_type().is_file() {
-        return Err("Sidecars are only available for regular photo files.".to_owned());
     }
     Ok(canonical)
 }
@@ -186,7 +199,7 @@ fn read_sidecar_impl(
 /// Validates an existing canonical sidecar before it may be replaced: it must
 /// be a regular non-symlink file containing bounded, valid JSON owned by
 /// Photograph. Any other data is left untouched.
-fn validate_existing_owned_sidecar(path: &Path) -> Result<(), String> {
+fn existing_owned_sidecar(path: &Path) -> Result<String, String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|_| "Could not inspect the existing sidecar.".to_owned())?;
     if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
@@ -202,7 +215,8 @@ fn validate_existing_owned_sidecar(path: &Path) -> Result<(), String> {
     let text = read_regular_bounded(path)
         .map_err(|err| format!("Refusing to replace the existing sidecar: {err}"))?;
     validate_sidecar_text(&text)
-        .map_err(|err| format!("Refusing to replace an unrecognized sidecar: {err}"))
+        .map_err(|err| format!("Refusing to replace an unrecognized sidecar: {err}"))?;
+    Ok(text)
 }
 
 fn write_all_synced(file: &mut File, bytes: &[u8]) -> Result<(), String> {
@@ -215,7 +229,7 @@ fn write_all_synced(file: &mut File, bytes: &[u8]) -> Result<(), String> {
 /// temporary file in the same directory and renaming it over the target. The
 /// target is re-validated immediately before the rename; temp files are never
 /// derived from unrelated paths and are removed only when created here.
-fn atomic_replace_owned_sidecar(target: &Path, text: &str) -> Result<(), String> {
+fn atomic_replace_owned_sidecar(target: &Path, text: &str, previous: &str) -> Result<(), String> {
     let parent = target
         .parent()
         .ok_or_else(|| "The sidecar folder is not accessible.".to_owned())?;
@@ -254,9 +268,9 @@ fn atomic_replace_owned_sidecar(target: &Path, text: &str) -> Result<(), String>
     }
     drop(file);
 
-    if let Err(err) = validate_existing_owned_sidecar(target) {
+    if existing_owned_sidecar(target).as_deref() != Ok(previous) {
         let _ = fs::remove_file(&temp_path);
-        return Err(err);
+        return Err("The sidecar changed while saving. Review the file before retrying.".into());
     }
     if let Err(err) = fs::rename(&temp_path, target) {
         let _ = fs::remove_file(&temp_path);
@@ -265,10 +279,11 @@ fn atomic_replace_owned_sidecar(target: &Path, text: &str) -> Result<(), String>
     Ok(())
 }
 
-fn save_sidecar_impl(
+fn save_with_confirmation(
     path: &Path,
     text: &str,
     is_scoped: impl Fn(&Path) -> bool,
+    confirm: impl FnOnce() -> bool,
 ) -> Result<(), String> {
     validate_sidecar_text(text)?;
     let original = resolve_scoped_original(path, is_scoped)?;
@@ -300,30 +315,26 @@ fn save_sidecar_impl(
         }
     }
 
-    validate_existing_owned_sidecar(&target)?;
-    atomic_replace_owned_sidecar(&target, text)
+    let previous = existing_owned_sidecar(&target)?;
+    if !confirm() {
+        return Err("Sidecar not replaced.".into());
+    }
+    atomic_replace_owned_sidecar(&target, text, &previous)
 }
 
 /// Lists supported direct regular non-symlink photo children of `folder`.
 /// Subdirectories are not traversed and sidecars/other files are ignored.
 fn collect_folder_photos(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let folder = fs::canonicalize(folder)
+        .map_err(|err| format!("Could not list the chosen folder: {err}"))?;
     let entries =
-        fs::read_dir(folder).map_err(|err| format!("Could not list the chosen folder: {err}"))?;
+        fs::read_dir(&folder).map_err(|err| format!("Could not list the chosen folder: {err}"))?;
     let mut photos = Vec::new();
     for entry in entries {
         let Ok(entry) = entry else { continue };
-        let path = entry.path();
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        let file_type = metadata.file_type();
-        if file_type.is_symlink() || !file_type.is_file() {
-            continue;
+        if let Some(photo) = canonical_supported_photo(&entry.path()) {
+            photos.push(photo);
         }
-        if !is_supported_photo(&path) {
-            continue;
-        }
-        photos.push(path);
     }
     photos.sort();
     Ok(photos)
@@ -377,14 +388,54 @@ pub async fn save_sidecar(
     text: String,
 ) -> Result<(), String> {
     let scope = window.fs_scope();
-    save_sidecar_impl(Path::new(&path), &text, |candidate| {
-        scope.is_allowed(candidate)
-    })
+    save_with_confirmation(
+        Path::new(&path),
+        &text,
+        |candidate| scope.is_allowed(candidate),
+        || {
+            window
+                .dialog()
+                .message("Replace the existing sidecar with your current edits? To review the saved recipe first, cancel and choose File > Load Sidecar.")
+                .parent(&window)
+                .buttons(MessageDialogButtons::OkCancelCustom("Replace".into(), "Cancel".into()))
+                .blocking_show()
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn save_sidecar_impl(
+        path: &Path,
+        text: &str,
+        is_scoped: impl Fn(&Path) -> bool,
+    ) -> Result<(), String> {
+        save_with_confirmation(path, text, is_scoped, || true)
+    }
+
+    #[test]
+    fn sidecar_replacement_honors_cancel_and_concurrent_changes() {
+        let temp = TempDir::new("conflict");
+        let photo = temp.path().join("test.jpg");
+        fs::write(&photo, b"original").unwrap();
+        let target = with_suffix(&photo, SIDECAR_SUFFIX);
+        fs::write(&target, owned_json("1")).unwrap();
+        assert!(save_with_confirmation(&photo, &owned_json("2"), |_| true, || false).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), owned_json("1"));
+        let result = save_with_confirmation(
+            &photo,
+            &owned_json("2"),
+            |_| true,
+            || {
+                fs::write(&target, owned_json("3")).unwrap();
+                true
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), owned_json("3"));
+    }
     use std::sync::atomic::AtomicU64;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -632,6 +683,47 @@ mod tests {
                 .collect();
             assert_eq!(names, vec!["a.jpg", "b.PNG", "c.CR2"]);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn canonicalizes_aliased_parent_photos_before_scoping() {
+        use std::os::unix::fs::symlink;
+
+        let temp = TempDir::new("alias");
+        let root = temp.path();
+        let photo = root.join("photo.jpg");
+        fs::write(&photo, b"original bytes").unwrap();
+        let real = fs::canonicalize(&photo).unwrap();
+
+        let alias = root.join("alias");
+        symlink(root, &alias).unwrap();
+        let alias_photo = alias.join("photo.jpg");
+
+        assert_eq!(canonical_supported_photo(&alias_photo), Some(real.clone()));
+        assert_eq!(collect_folder_photos(&alias).unwrap(), vec![real.clone()]);
+
+        let link = root.join("link.jpg");
+        symlink(&photo, &link).unwrap();
+        assert_eq!(canonical_supported_photo(&link), None);
+        assert_eq!(canonical_supported_photo(&alias.join("link.jpg")), None);
+
+        let allowed = real.clone();
+        assert_eq!(
+            read_sidecar_impl(&alias_photo, |candidate| candidate == allowed.as_path()).unwrap(),
+            None
+        );
+        save_sidecar_impl(&alias_photo, &owned_json("1.5"), |candidate| {
+            candidate == allowed.as_path()
+        })
+        .unwrap();
+        assert_eq!(
+            read_sidecar_impl(&alias_photo, |candidate| candidate == allowed.as_path())
+                .unwrap()
+                .as_deref(),
+            Some(owned_json("1.5").as_str())
+        );
+        assert_eq!(fs::read(&photo).unwrap(), b"original bytes");
     }
 
     #[cfg(unix)]

@@ -97,6 +97,10 @@ export function coverInto(src: HTMLCanvasElement, W: number, H: number, fill?: E
 const mime = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 
 export async function encodeTo(canvas: HTMLCanvasElement, options: ExportOptions) {
+  return (await encodeSized(canvas, options)).blob
+}
+
+async function encodeSized(canvas: HTMLCanvasElement, options: ExportOptions) {
   const { fmt = 'jpg', q, signal, maxBytes } = options
   async function encode(quality?: number) {
     signal?.throwIfAborted()
@@ -104,20 +108,20 @@ export async function encodeTo(canvas: HTMLCanvasElement, options: ExportOptions
     signal?.throwIfAborted()
     if (!blob?.size) throw new Error('Could not encode this photo. Try a smaller size.')
     if (blob.type !== mime[fmt] && blob.type !== mime.png) throw new Error('Unexpected image format.')
-    return blob
+    return { blob, w: canvas.width, h: canvas.height }
   }
   if (!maxBytes || fmt === 'png') return encode(fmt === 'png' ? undefined : (q || 90) / 100)
   let lo = 0.35, hi = Math.min(0.98, (q || 92) / 100)
-  let blob = await encode(hi)
-  if (blob.size <= maxBytes || blob.type === mime.png) return blob
-  let best: Blob | undefined
+  let result = await encode(hi)
+  if (result.blob.size <= maxBytes || result.blob.type === mime.png) return result
+  let best: typeof result | undefined
   for (let i = 0; i < 6; i++) {
     const mid = (lo + hi) / 2
-    blob = await encode(mid)
-    if (blob.size <= maxBytes) { best = blob; lo = mid } else hi = mid
+    result = await encode(mid)
+    if (result.blob.size <= maxBytes) { best = result; lo = mid } else hi = mid
   }
   if (best) return best
-  const k = Math.sqrt(maxBytes / blob.size) * 0.95
+  const k = Math.sqrt(maxBytes / result.blob.size) * 0.95
   const x = surface(Math.max(64, Math.round(canvas.width * k)), Math.max(64, Math.round(canvas.height * k)))
   x.imageSmoothingQuality = 'high'
   x.drawImage(canvas, 0, 0, x.canvas.width, x.canvas.height)
@@ -160,14 +164,10 @@ export async function renderExport(source: Source & { exif?: Exif }, recipe: Rec
     if (target) canvas = coverInto(canvas, W, H, framed ? undefined : options.fill ?? (target === 'story' ? 'blur' : undefined))
   }
   if (options.mark) cornerMark(canvas.getContext('2d')!)
-  let blob = await encodeTo(canvas, options)
+  const result = await encodeSized(canvas, options)
+  let { blob } = result
   const fmt = blob.type === mime.png ? 'png' : blob.type === mime.webp ? 'webp' : 'jpg'
-  w = canvas.width; h = canvas.height
-  if (options.maxBytes && fmt !== 'png') {
-    const encoded = await createImageBitmap(blob)
-    w = encoded.width; h = encoded.height
-    encoded.close()
-  }
+  w = result.w; h = result.h
   if (fmt === 'jpg' && options.exif !== false) {
     blob = await withExif(blob, { exif: source.exif }, { w, h, artist: options.artist, copyright: options.copyright })
   }

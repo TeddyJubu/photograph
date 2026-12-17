@@ -48,6 +48,14 @@ export async function checkDelivery() {
   if (metadata.make !== 'Fixture' || jpeg.w !== 205 || jpeg.h !== 157) throw new Error('Lost metadata or frame snapshot')
   const clean = await renderExport(img, p, { fmt: 'jpg', exif: false })
   if (readExif(await clean.blob.arrayBuffer()).make) throw new Error('Metadata persisted after stripping')
+  for (const maxBytes of [1_000_000, 128]) {
+    const limited = await renderExport(img, p, { fmt: 'jpg', maxBytes })
+    const check = await createImageBitmap(limited.blob)
+    if (check.width !== limited.w || check.height !== limited.h || (maxBytes === 128) !== (limited.w < img.w)) {
+      throw new Error('Incorrect dimensions for a byte-limited JPEG')
+    }
+    check.close()
+  }
   const png = await renderExport(img, p, { fmt: 'png', target: 'post' })
   const decoded = await createImageBitmap(png.blob)
   if (decoded.width !== 1080 || decoded.height !== 1350 || png.blob.type !== 'image/png') throw new Error('Bad post')

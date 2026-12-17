@@ -1,3 +1,4 @@
+import { exifFromRaw } from '../exif'
 import { fitRawCurve, type RawFit } from './curve'
 import { loadRawModule, type FlashRawModule, type RawHandle, type RawRgba8Frame } from './flashraw'
 import { embeddedJpegs, previewFromBytes, tiffOrientation } from './preview'
@@ -157,7 +158,8 @@ async function developWithHandle(
   const swap = (raw.metadata.orientation || hdr?.orient || 1) >= 5
   const origW = (swap ? height : width) || bitmap.width
   const origH = (swap ? width : height) || bitmap.height
-  return { bitmap, hdr, origW, origH, preview: frame.source === 'preview', fit }
+  return { bitmap, hdr, origW, origH, preview: frame.source === 'preview', fit,
+    exif: exifFromRaw(raw.metadata) ?? undefined }
 }
 
 /**

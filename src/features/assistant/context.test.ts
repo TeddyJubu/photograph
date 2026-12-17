@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Source } from '../../engine/gl/engine'
 import { MAX_MASKS, newMask, newRecipe, type Recipe } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
-import { limits, suggestion, snapshot, type Delta } from './context'
+import { applicableDelta, describePoint, limits, suggestion, snapshot, withSelection, type Delta } from './context'
 
 const mock = vi.hoisted(() => {
   const state: {
@@ -173,7 +173,72 @@ describe('limits', () => {
   })
 })
 
+describe('describePoint', () => {
+  it('describes only normalized cropped coordinates and rejects invalid points', () => {
+    const text = describePoint({ u: 0.12345, v: 1.2, seq: 9 } as { u: number; v: number })
+    expect(text).toBe('Selected point in the cropped image (normalized coordinates): u=0.123, v=1.000.')
+    expect(text.toLowerCase()).toContain('normalized')
+    expect(text).not.toContain('9')
+    expect(text.toLowerCase()).not.toContain('pixel')
+    expect(describePoint({ u: -0.5, v: 0 })).toContain('u=0.000, v=0.000')
+    expect(describePoint({ u: Number.NaN, v: 0.5 })).toBe('')
+    expect(describePoint({ u: 0.5, v: Number.POSITIVE_INFINITY })).toBe('')
+    expect(describePoint(null)).toBe('')
+    expect(describePoint()).toBe('')
+  })
+})
+
+describe('withSelection', () => {
+  it('appends the selected mask without mutating the base and preserves id-less identity', () => {
+    const base = newRecipe()
+    const selected = newMask('brush', { name: 'Object' })
+    expect('id' in selected).toBe(false)
+
+    const effective = withSelection(base, selected)
+    expect(effective).not.toBe(base)
+    expect(effective.masks).toEqual([selected])
+    expect(effective.masks[0]).toBe(selected)
+    expect(base.masks).toEqual([])
+    expect(withSelection(effective, selected)).toBe(effective)
+    expect(withSelection(base)).toBe(base)
+
+    const full = newRecipe()
+    full.masks = Array.from({ length: MAX_MASKS }, (_, i) => newMask('linear', { id: i + 1 }))
+    expect(() => withSelection(full, selected)).toThrow(/mask limit/i)
+    expect(() => withSelection({ ...base, masks: null as unknown as [] }, selected)).toThrow(/no masks/i)
+  })
+})
+
+describe('applicableDelta', () => {
+  it('drops unsupported channels for a selected mask, leaving vibrance-only edits empty', () => {
+    const selected = newMask('brush')
+    expect(applicableDelta({ vibrance: 25 }, selected)).toEqual({})
+    expect(applicableDelta({ vibrance: 25, exposure: 0.5, contrast: Number.NaN }, selected))
+      .toEqual({ exposure: 0.5 })
+    expect(applicableDelta({ vibrance: 25, exposure: 0.5, look: 'evil' } as unknown as Delta))
+      .toEqual({ vibrance: 25, exposure: 0.5 })
+    expect(applicableDelta(null as unknown as Delta, selected)).toEqual({})
+  })
+})
+
 describe('suggestion', () => {
+  it('applies a delta to an id-less selected mask by reference without touching globals', () => {
+    const selected = newMask('brush', { name: 'Object' })
+    expect('id' in selected).toBe(false)
+    const base = withSelection(newRecipe(), selected)
+    const before = JSON.stringify(base)
+
+    const out = suggestion(base, { exposure: 1, vibrance: 40 }, selected)
+    expect(out.masks[0].adj.exposure).toBe(1)
+    expect(out.exposure).toBe(0)
+    expect(out.vibrance).toBe(0)
+    expect(selected.adj.exposure).toBe(0)
+    expect(JSON.stringify(base)).toBe(before)
+
+    const vibranceOnly = suggestion(base, { vibrance: 40 }, selected)
+    expect(JSON.stringify(vibranceOnly)).toBe(before)
+  })
+
   it('adds and clamps only recognized numeric sliders without mutating the source', () => {
     const base = newRecipe()
     base.exposure = 4.5
@@ -408,6 +473,32 @@ describe('snapshot', () => {
     ]) {
       expect(result.context).not.toContain(secret)
     }
+  })
+
+  it('includes an id-less selected mask in context without highlight or mask bytes', async () => {
+    installCanvas(() => minimalJpegUrl)
+    const { image } = fakeImage(800, 600)
+    const selected = newMask('brush', {
+      name: 'Secret Object',
+      raster: new Uint8Array(16).fill(7),
+      base: new Uint8Array(16).fill(8),
+    })
+    expect('id' in selected).toBe(false)
+    const base = newRecipe()
+    const effective = withSelection(base, selected)
+
+    const result = await snapshot(image, effective)
+
+    expect(base.masks).toEqual([])
+    expect(mock.state.renders[0].options).toEqual({ scale: 0.96, sel: -1, seed: 0 })
+    expect(JSON.parse(result.context)).toEqual({ sliders: {}, masks: { total: 1, enabled: 1 } })
+    expect(result.context.length).toBeLessThan(200)
+    for (const secret of ['Secret Object', 'raster', 'base', 'selected point']) {
+      expect(result.context.toLowerCase()).not.toContain(secret.toLowerCase())
+    }
+    expect(result.jpeg).toBe(minimalJpegBase64)
+    expect(result.jpeg).not.toContain('Secret Object')
+    expect(mock.state.disposed).toBe(1)
   })
 
   it('uses the CPU fallback when requested and still disposes its session', async () => {

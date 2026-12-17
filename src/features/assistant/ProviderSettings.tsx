@@ -82,6 +82,9 @@ export function ProviderSettings({
   const keyRef = useRef<HTMLInputElement>(null)
   const activeRef = useRef(current)
   activeRef.current = current
+  const busyRef = useRef<Busy>(null)
+  const statusToken = useRef(0)
+  const mountedRef = useRef(true)
 
   const [keyState, setKeyState] = useState<KeyState>('idle')
   const [busy, setBusy] = useState<Busy>(null)
@@ -89,8 +92,16 @@ export function ProviderSettings({
   const locked = disabled || busy !== null
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
     if (keyRef.current) keyRef.current.value = ''
     setNotice(null)
+    const token = ++statusToken.current
     if (providers[current].local) {
       setKeyState('idle')
       return
@@ -103,10 +114,10 @@ export function ProviderSettings({
     setKeyState('checking')
     invoke<boolean>('key_status', { provider: current }).then(
       present => {
-        if (!cancelled) setKeyState(present ? 'saved' : 'missing')
+        if (!cancelled && statusToken.current === token) setKeyState(present ? 'saved' : 'missing')
       },
       () => {
-        if (!cancelled) setKeyState('error')
+        if (!cancelled && statusToken.current === token) setKeyState('error')
       },
     )
     return () => {
@@ -121,7 +132,7 @@ export function ProviderSettings({
 
   async function saveKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (locked || local || !desktop) return
+    if (locked || local || !desktop || busyRef.current) return
     const input = keyRef.current
     const key = input?.value.trim() ?? ''
     if (input) input.value = ''
@@ -130,44 +141,55 @@ export function ProviderSettings({
       return
     }
     const target = current
+    const wasChecking = keyState === 'checking'
+    // Invalidate any in-flight key_status check so a late "missing" result
+    // cannot overwrite the save result and disable Forget.
+    statusToken.current++
+    busyRef.current = 'save'
     setBusy('save')
+    if (wasChecking) setKeyState('idle')
     setNotice(null)
     try {
       await invoke('store_key', { provider: target, key })
-      if (activeRef.current === target) {
+      if (mountedRef.current && activeRef.current === target) {
         setKeyState('saved')
         setNotice({ tone: 'ok', text: 'API key saved in the macOS Keychain.' })
       }
     } catch {
-      if (activeRef.current === target) {
+      if (mountedRef.current && activeRef.current === target) {
+        if (wasChecking) setKeyState('error')
         setNotice({ tone: 'error', text: 'The API key could not be saved. Check the key and try again.' })
       }
     } finally {
       if (input) input.value = ''
-      setBusy(null)
+      if (busyRef.current === 'save') busyRef.current = null
+      if (mountedRef.current) setBusy(null)
     }
   }
 
   async function forgetKey() {
-    if (locked || local || !desktop) return
+    if (locked || local || !desktop || busyRef.current) return
     const input = keyRef.current
     if (input) input.value = ''
     const target = current
+    statusToken.current++
+    busyRef.current = 'forget'
     setBusy('forget')
     setNotice(null)
     try {
       await invoke('remove_key', { provider: target })
-      if (activeRef.current === target) {
+      if (mountedRef.current && activeRef.current === target) {
         setKeyState('missing')
         setNotice({ tone: 'ok', text: 'API key removed from this Mac.' })
       }
     } catch {
-      if (activeRef.current === target) {
+      if (mountedRef.current && activeRef.current === target) {
         setNotice({ tone: 'error', text: 'The saved API key could not be removed. Try again.' })
       }
     } finally {
       if (input) input.value = ''
-      setBusy(null)
+      if (busyRef.current === 'forget') busyRef.current = null
+      if (mountedRef.current) setBusy(null)
     }
   }
 

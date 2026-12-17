@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 
-use crate::library::is_supported_photo;
+use crate::library::{canonical_supported_photo, is_supported_photo};
 
 /// Event emitted after one or more opened photos have been queued.
 const PHOTOS_READY_EVENT: &str = "photos-ready";
@@ -70,17 +70,13 @@ pub fn opened(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
         let Some(path) = local_photo_path(&url) else {
             continue;
         };
-        let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+        let Some(canonical) = canonical_supported_photo(&path) else {
             continue;
         };
-        let file_type = metadata.file_type();
-        if file_type.is_symlink() || !file_type.is_file() {
+        if scope.allow_file(&canonical).is_err() {
             continue;
         }
-        if scope.allow_file(&path).is_err() {
-            continue;
-        }
-        accepted.push(path.to_string_lossy().into_owned());
+        accepted.push(canonical.to_string_lossy().into_owned());
     }
     if accepted.is_empty() {
         return;
@@ -98,20 +94,19 @@ pub fn take_opened(state: tauri::State<'_, Pending>) -> Vec<String> {
     state.drain()
 }
 
-fn validate_reveal_path(path: &Path, is_scoped: impl Fn(&Path) -> bool) -> Result<(), String> {
+fn validate_reveal_path(path: &Path, is_scoped: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
     if path.as_os_str().is_empty() {
         return Err("Photo path is empty.".to_owned());
     }
-    if !path.is_absolute() || !is_supported_photo(path) || !is_scoped(path) {
+    if !path.is_absolute() || !is_supported_photo(path) {
         return Err("That photo is outside the files and folders you allowed.".to_owned());
     }
-    let metadata = std::fs::symlink_metadata(path)
-        .map_err(|_| "The photo is no longer accessible.".to_owned())?;
-    let file_type = metadata.file_type();
-    if file_type.is_symlink() || !file_type.is_file() {
-        return Err("Only regular photo files can be revealed in Finder.".to_owned());
+    let canonical = canonical_supported_photo(path)
+        .ok_or("Only accessible regular photos can be revealed in Finder.")?;
+    if !is_scoped(&canonical) {
+        return Err("That photo is outside the files and folders you allowed.".to_owned());
     }
-    Ok(())
+    Ok(canonical)
 }
 
 /// Reveals an existing scoped regular photo file in Finder via `/usr/bin/open -R`.
@@ -120,11 +115,10 @@ pub fn reveal_photo(window: tauri::WebviewWindow, path: String) -> Result<(), St
     let Some(scope) = window.try_fs_scope() else {
         return Err("File access is not available.".to_owned());
     };
-    let target = Path::new(&path);
-    validate_reveal_path(target, |candidate| scope.is_allowed(candidate))?;
+    let target = validate_reveal_path(Path::new(&path), |candidate| scope.is_allowed(candidate))?;
     let status = Command::new("/usr/bin/open")
         .arg("-R")
-        .arg(target)
+        .arg(&target)
         .status()
         .map_err(|err| format!("Could not reveal the photo in Finder: {err}"))?;
     if !status.success() {
@@ -220,5 +214,46 @@ mod tests {
     #[test]
     fn reveal_rejects_empty_path_without_touching_filesystem() {
         assert!(validate_reveal_path(Path::new(""), |_| true).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn canonicalizes_aliased_photos_and_rejects_leaf_symlinks() {
+        use std::os::unix::fs::symlink;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "photograph-finder-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock before epoch")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+
+        let photo = root.join("photo.jpg");
+        std::fs::write(&photo, b"original").unwrap();
+        let real = std::fs::canonicalize(&photo).unwrap();
+        let alias = root.join("alias");
+        symlink(&root, &alias).unwrap();
+        let alias_photo = alias.join("photo.jpg");
+
+        assert_eq!(canonical_supported_photo(&alias_photo), Some(real.clone()));
+        assert_eq!(
+            validate_reveal_path(&alias_photo, |candidate| candidate == real.as_path()).unwrap(),
+            real
+        );
+        assert!(validate_reveal_path(&alias_photo, |_| false).is_err());
+
+        let link = root.join("link.jpg");
+        symlink(&photo, &link).unwrap();
+        assert_eq!(canonical_supported_photo(&link), None);
+        assert!(validate_reveal_path(&link, |_| true).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

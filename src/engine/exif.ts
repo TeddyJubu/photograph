@@ -339,5 +339,26 @@ export async function withExif(
   const a = new Uint8Array(await blob.arrayBuffer())
   if (a[0] !== 0xff || a[1] !== 0xd8) return blob
   const seg = exifSegment(img?.exif, opts)
-  return new Blob([a.subarray(0, 2), seg, a.subarray(2)], { type: 'image/jpeg' })
+  const parts: BlobPart[] = [blob.slice(0, 2), seg]
+  let keep = 2
+  // Skip length-delimited payloads and stuffed scan bytes, including between
+  // progressive scans. APP1 also carries non-Exif data such as XMP.
+  for (let i = 2; i < a.length;) {
+    i = a.indexOf(0xff, i)
+    if (i < 0) break
+    while (a[i] === 0xff) i++
+    const marker = a[i++]
+    if (marker === 0xd9) break
+    if (marker === 0 || marker === 1 || (marker >= 0xd0 && marker <= 0xd8)) continue
+    const length = (a[i] << 8) | a[i + 1]
+    if (length < 2 || i + length > a.length) throw new Error('Malformed JPEG segment.')
+    if (marker === 0xe1 && length >= 8 && a[i + 2] === 0x45 && a[i + 3] === 0x78
+      && a[i + 4] === 0x69 && a[i + 5] === 0x66 && !a[i + 6] && !a[i + 7]) {
+      parts.push(blob.slice(keep, i - 2))
+      keep = i + length
+    }
+    i += length
+  }
+  parts.push(blob.slice(keep))
+  return new Blob(parts, { type: 'image/jpeg' })
 }

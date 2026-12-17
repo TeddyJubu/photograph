@@ -1,10 +1,10 @@
 import { newRecipe, type Recipe } from '../../engine/model/recipe'
 import type { ReplayStep } from '../../engine/replay'
-import type { Edits } from '../../storage/sidecar'
+import type { LocalEdits } from '../../storage/edits'
 
-export type History = Edits & { steps: ReplayStep[]; cursor: number }
+export type History = LocalEdits & { steps: ReplayStep[]; cursor: number }
 
-export function historyOf(edits: Edits): History {
+export function historyOf(edits: LocalEdits): History {
   const steps = [{ label: 'Original', P: newRecipe() }]
   if (JSON.stringify(edits.recipe, omitRaster) !== JSON.stringify(steps[0].P)) {
     steps.push({ label: 'Saved edit', P: edits.recipe })

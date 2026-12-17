@@ -3,9 +3,9 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { exists } from '@tauri-apps/plugin-fs'
 import { newRecipe } from '../engine/model/recipe'
 import type { Photo } from '../photos'
-import { entryFor, originalFor, saveEntry, type Entry } from './library'
+import { entryFor, originalFor, saveEntry, type Entry, type Snapshot } from './library'
 import { readSidecar, saveSidecar } from './native'
-import { parseSidecar, serializeSidecar, type Edits } from './sidecar'
+import { parseSidecar, serializeSidecar, tryParseSidecar, type Edits } from './sidecar'
 
 const writes = new Map<string, Promise<void>>()
 const stored = new WeakSet<File>()
@@ -35,7 +35,9 @@ export function photoKey(photo: Photo) {
   return photo.id = crypto.randomUUID()
 }
 
-export async function loadEdits(photo: Photo): Promise<Edits> {
+export type LocalEdits = Edits & { snaps?: Snapshot[] }
+
+export async function loadEdits(photo: Photo): Promise<LocalEdits> {
   const id = photoKey(photo)
   await writes.get(id)
   const cached = await entryFor(id)
@@ -47,12 +49,21 @@ export async function loadEdits(photo: Photo): Promise<Edits> {
   return { recipe: newRecipe(), rating: 0, flag: 0, label: '' }
 }
 
+export async function sidecarRecipe(photo: Photo) {
+  if (!('path' in photo)) throw new Error('Open a local file before loading a sidecar.')
+  const text = await readSidecar(photo.path)
+  if (!text) throw new Error('No sidecar found beside this photo.')
+  const edits = tryParseSidecar(text)
+  if (!edits) throw new Error('Cannot read this sidecar. Your edits are unchanged.')
+  return edits.recipe
+}
+
 export function writeSidecar(photo: Photo, edits: Edits) {
   if (!('path' in photo)) throw new Error('Open a local file before writing a sidecar.')
   return saveSidecar(photo.path, serializeSidecar(edits))
 }
 
-export function remember(photo: Photo, edits: Edits, thumb?: Promise<Blob | undefined>) {
+export function remember(photo: Photo, edits: LocalEdits, thumb?: Promise<Blob | undefined>) {
   const id = photoKey(photo)
   const previous = writes.get(id)
   const write = (async () => {
@@ -64,15 +75,24 @@ export function remember(photo: Photo, edits: Edits, thumb?: Promise<Blob | unde
   return write
 }
 
-async function store(photo: Photo, edits: Edits, thumb?: Blob) {
+async function store(photo: Photo, edits: LocalEdits, thumb?: Blob) {
+  const id = photoKey(photo)
+  const existing = await entryFor(id)
   const location = 'path' in photo ? { path: photo.path } : 'url' in photo ? { url: photo.url } : {}
   const entry: Entry = {
-    ...location, id: photoKey(photo), name: photo.name, updated: Date.now(),
-    recipe: edits.recipe, rating: edits.rating, label: edits.label, flag: edits.flag, thumb,
+    ...location, id, name: photo.name, updated: Date.now(),
+    recipe: edits.recipe, rating: edits.rating, label: edits.label, flag: edits.flag,
+    thumb: thumb ?? existing?.thumb,
+    snaps: edits.snaps ?? existing?.snaps,
   }
-  if ('file' in photo && isTauri() && !stored.has(photo.file)) {
-    throw new Error('Export pasted images before closing.')
+  // Editing a migrated legacy entry must not discard its association info.
+  if (existing) {
+    if (existing.fsrc) entry.fsrc = existing.fsrc
+    if (existing.vcOf) entry.vcOf = existing.vcOf
+    if (existing.albums) entry.albums = existing.albums
   }
+  // Pathless files (including pasted desktop images) keep their original in
+  // IndexedDB; path-backed photos are saved without a blob by saveEntry.
   const original = 'file' in photo && !stored.has(photo.file) ? photo.file : undefined
   await saveEntry(entry, original)
   if (original) stored.add(original)

@@ -1,6 +1,7 @@
 import type { Recipe } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import type { ReplayStep } from '../../engine/replay'
+import type { Snapshot } from '../../storage/library'
 
 export type Tool = 'view' | 'brush' | 'heal' | 'clone' | 'object' | 'eyedropper'
 type Controls = {
@@ -19,4 +20,6 @@ export type ProProps = Controls & {
   setTool: (tool: Tool) => void
   point: { u: number; v: number; seq: number } | null
   steps: ReplayStep[]
+  snaps: Snapshot[]
+  setSnaps: (snaps: Snapshot[]) => void
 }

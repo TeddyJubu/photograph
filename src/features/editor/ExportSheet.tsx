@@ -226,7 +226,8 @@ function needsOriginal(
   if (origW <= source.w + 1 && origH <= source.h + 1) return false
   const dims = requestedRenderDims(image, recipe, preset, effectiveMP, slides)
   if (!dims) return false
-  return dims[0] > source.w + 1 || dims[1] > source.h + 1
+  const [w, h] = outSize(source, recipe.geo)
+  return dims[0] > w + 1 || dims[1] > h + 1
 }
 
 function canvasToBlob(

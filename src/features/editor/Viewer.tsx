@@ -4,11 +4,13 @@ import { Toggle } from '@ui-sdk/react/toggle'
 import { Columns2, Contrast, Download, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { fixRecipe } from '../../engine/analysis/enhance'
+import { frameLayout } from '../../engine/frame'
+import { outSize } from '../../engine/math/geometry'
 import { newRecipe, type Recipe } from '../../engine/model/recipe'
 import { openPhoto, preview, type OpenPhoto } from '../../engine/open'
 import { lerpP, rawOf } from '../../engine/replay'
 import type { Photo } from '../../photos'
-import { loadEdits, remember, writeSidecar } from '../../storage/edits'
+import { loadEdits, remember, sidecarRecipe, writeSidecar } from '../../storage/edits'
 import type { ProProps, Tool } from './contract'
 import { ExportSheet } from './ExportSheet'
 import { Filmstrip } from './Filmstrip'
@@ -71,6 +73,8 @@ function thumbnail(canvas: HTMLCanvasElement) {
 
 function Editor({ photo, image, state, cache, photos, index, select }: Loaded & Batch & { cache: (s: History) => void }) {
   const [history, setHistory] = useState(state)
+  const currentHistory = useRef(history)
+  currentHistory.current = history
   const [draft, setDraft] = useState<Recipe>()
   const [message, notify] = useState('')
   const [pro, setPro] = useState(false)
@@ -153,7 +157,8 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
       void (async () => {
         const p = tool === 'view' ? recipe : { ...recipe, frame: newRecipe().frame, text: [] }
         const edge = zoom ? Math.max(source.w, source.h) : 1440
-        const before = compare || split ? await preview(image, rawOf(p), edge) : null
+        const before = compare || split
+          ? await preview(image, { ...rawOf(p), frame: p.frame, text: p.text }, edge) : null
         if (stale) return
         const after = compare && before ? before : await preview(image, p, edge)
         if (stale) return
@@ -166,7 +171,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
           const cut = Math.round(divider * after.width / 100)
           x.save()
           x.beginPath(); x.rect(0, 0, cut, after.height); x.clip()
-          x.drawImage(before, (after.width - before.width) / 2, (after.height - before.height) / 2)
+          x.drawImage(before, 0, 0)
           x.restore()
           x.fillStyle = 'white'
           x.fillRect(cut, 0, Math.max(1, after.width / 600), after.height)
@@ -200,7 +205,11 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   useEffect(() => {
     async function copyImage() {
       try {
-        const output = await preview(image, history.recipe, 2560)
+        const [w, h] = outSize(source, history.recipe.geo)
+        const layout = frameLayout(w, h, history.recipe.frame)
+        // Leave rounding room for the outer mat inside the native 4096 px limit.
+        const edge = layout ? Math.min(2560, Math.floor(4092 * Math.max(w, h) / Math.max(layout.W, layout.H))) : 2560
+        const output = await preview(image, history.recipe, edge)
         const png = await new Promise<Blob>((resolve, reject) => output.toBlob(
           blob => blob ? resolve(blob) : reject(new Error('Cannot encode image')), 'image/png'))
         if (isTauri()) await invoke('copy_image', await png.arrayBuffer())
@@ -211,6 +220,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     function command(event: Event) {
       if (exporting) return
       switch ((event as CustomEvent<string>).detail) {
+        case 'load-sidecar':
+          void sidecarRecipe(photo).then(next => {
+            if (currentHistory.current !== history) return notify('Edits changed. Load the sidecar again.')
+            change(next, 'Load sidecar')
+          }, e => notify(String(e)))
+          break
         case 'undo': undo(-1); break
         case 'redo': undo(1); break
         case 'fit': setZoom(false); break
@@ -337,7 +352,8 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
           {assist ? <Suspense fallback={<p>Opening assistant…</p>}>
             <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={change} undo={() => undo(-1)}
               aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} />
-          </Suspense> : pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps} />
+          </Suspense> : pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps}
+            snaps={history.snaps ?? []} setSnaps={snaps => save({ ...history, snaps })} />
             : <Inspector {...controls} intensity={boost?.value ?? 100} enhanced={!!boost} setIntensity={setIntensity} />}
         </aside>
       </div>

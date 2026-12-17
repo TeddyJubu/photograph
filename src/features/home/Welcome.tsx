@@ -44,9 +44,13 @@ type StoredFolder = {
 }
 
 type LinkedFolder = StoredFolder & {
-  files?: File[]
+  photos?: Photo[]
   authorized: boolean
 }
+
+// File grants live for this page only. Keep the same Photo identities when
+// returning from the editor so folder navigation also restores saved edits.
+let browserFolders: LinkedFolder[] | undefined
 
 function baseName(path: string) {
   return path.split(/[\\/]/).filter(Boolean).pop() || 'Photo'
@@ -143,7 +147,8 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [recentLoading, setRecentLoading] = useState(true)
   const [recentNotice, setRecentNotice] = useState<Notice | null>(null)
-  const [folders, setFolders] = useState<LinkedFolder[]>(() => readStoredFolders(desktop))
+  const [folders, setFolders] = useState<LinkedFolder[]>(() =>
+    !desktop && browserFolders ? browserFolders : readStoredFolders(desktop))
   const [folderNotice, setFolderNotice] = useState<Notice | null>(null)
   const current = samples[index]
   const hint = useShortcutHint('mod+o')
@@ -189,6 +194,7 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
   }, [])
 
   function storeFolders(next: LinkedFolder[]) {
+    if (!desktop) browserFolders = next
     setFolders(next)
     writeStoredFolders(next)
   }
@@ -226,16 +232,17 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
       }
       const relative = (picked[0] as File & { webkitRelativePath?: string }).webkitRelativePath
       const name = (relative?.split('/').filter(Boolean)[0] || target?.name || 'Folder').slice(0, 120)
+      const photos = picked.map(toFilePhoto)
       const folder: LinkedFolder = {
         id: target?.id ?? `folder:${name.toLowerCase()}`,
         name,
         count: picked.length,
-        files: picked,
+        photos,
         authorized: true,
       }
       upsertFolder(folder)
       setFolderNotice(null)
-      show(picked.map(toFilePhoto))
+      show(photos)
     })
     input.addEventListener('cancel', () => {
       if (!cleanup()) return
@@ -309,8 +316,8 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
       }
       return
     }
-    if (folder.authorized && folder.files?.length) {
-      show(folder.files.map(toFilePhoto))
+    if (folder.authorized && folder.photos?.length) {
+      show(folder.photos)
       return
     }
     pickBrowserFolder(folder)

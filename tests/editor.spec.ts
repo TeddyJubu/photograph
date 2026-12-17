@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readExif } from '../src/engine/exif'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
@@ -29,12 +30,113 @@ test('a square crop and instant frame persist across mode changes and reset is u
   await button(page, 'Frame: Instant').click()
   await expect.poll(aspect).toBeLessThan(0.95)
   const framed = await pixels(page)
+  await page.getByRole('tab', { name: /Looks/ }).click()
+  await page.getByRole('button', { name: /Three versions/ }).click()
+  await page.locator('.insp-version').first().click()
+  await expect.poll(() => pixels(page)).not.toBe(framed)
+  const version = await pixels(page)
+  expect(await aspect()).toBeLessThan(0.95)
+  await page.keyboard.down('Space')
+  await expect.poll(() => pixels(page)).toBe(framed)
+  await page.keyboard.up('Space')
+  await expect.poll(() => pixels(page)).toBe(version)
+  await button(page, 'Undo').click()
+  await expect.poll(() => pixels(page)).toBe(framed)
   await button(page, 'Pro').click()
   await expect(page.getByRole('complementary', { name: 'Edit photo' })).toContainText(/mask/i)
   await button(page, 'Reset').click()
   await expect.poll(aspect).toBe(original)
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => pixels(page)).toBe(framed)
+})
+
+test('a named snapshot survives closing Pro, resetting and reopening the library', async ({ page }) => {
+  await page.goto('/')
+  await button(page, 'Open Beach sample').click()
+  await expect(page.locator('.details [role=status]')).toContainText('×')
+  const original = await pixels(page)
+  await button(page, 'Enhance').click()
+  await expect.poll(() => pixels(page)).not.toBe(original)
+  const edited = await pixels(page)
+  await button(page, 'Pro').click()
+  await page.getByRole('tab', { name: 'History' }).click()
+  await page.getByLabel('Snapshot name').fill('Beach light')
+  await button(page, 'Take').click()
+  await button(page, 'Pro').click()
+  await button(page, 'Reset').click()
+  await expect.poll(() => pixels(page)).toBe(original)
+  await button(page, 'Back').click()
+  const recent = page.getByRole('button', { name: /Reopen Beach/ })
+  await expect(recent).toBeVisible()
+  await page.reload()
+  await recent.click()
+  await button(page, 'Pro').click()
+  await page.getByRole('tab', { name: 'History' }).click()
+  await button(page, 'Beach light').click()
+  await expect.poll(() => pixels(page)).toBe(edited)
+})
+
+test('the export sheet retains RAW camera fields only when requested', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('input[type=file]').first().setInputFiles('tests/fixtures/ramp.dng')
+  await expect(page.locator('.details [role=status]')).toContainText('RAW')
+  for (const keep of [true, false]) {
+    await button(page, 'Export').click()
+    const sheet = page.getByRole('dialog')
+    if (!keep) await sheet.getByText('Keep EXIF camera data').click()
+    const pending = page.waitForEvent('download')
+    await sheet.getByRole('button', { name: /save a copy/i }).click()
+    const chunks: Buffer[] = []
+    for await (const chunk of await (await pending).createReadStream()) chunks.push(chunk)
+    const data = Buffer.concat(chunks)
+    const tags = readExif(Uint8Array.from(data).buffer)
+    if (keep) expect(tags).toMatchObject({ make: 'Photograph', model: 'Ramp', orientation: 1 })
+    else {
+      expect(tags.make).toBeUndefined()
+      expect(data.includes('Ramp')).toBe(false)
+    }
+  }
+})
+
+test('a tight rotated crop exports detail from the original rather than the working preview', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 3200
+    canvas.height = 1600
+    const ctx = canvas.getContext('2d')!
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = 'white'
+    for (let y = 0; y < 1600; y += 2) ctx.fillRect(0, y, 3200, 1)
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(b => resolve(b!)))
+    const data = new DataTransfer()
+    data.items.add(new File([blob], 'lines.png', { type: 'image/png' }))
+    const input = document.querySelector<HTMLInputElement>('.app > input[type=file]')!
+    input.files = data.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await page.getByRole('tab', { name: /Crop/ }).click()
+  await button(page, 'Rotate right').click()
+  await button(page, 'Wide 16:9').click()
+  await button(page, 'Export').click()
+  await expect(page.locator('.export-dims')).toHaveText(/1600 × 900/)
+  await page.locator('.export-seg').getByText('PNG', { exact: true }).click()
+  const download = page.waitForEvent('download', { timeout: 12000 })
+  await page.getByRole('dialog').getByRole('button', { name: /save a copy/i }).click()
+  const stream = await (await download).createReadStream()
+  const chunks: Buffer[] = []
+  for await (const chunk of stream) chunks.push(chunk)
+  const contrast = await page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(bitmap, -700, -400)
+    bitmap.close()
+    const row = ctx.getImageData(0, 0, 200, 1).data
+    let diff = 0
+    for (let i = 0; i < row.length; i += 8) diff += row[i] - row[i + 4]
+    return Math.abs(diff) / 100
+  }, [...Buffer.concat(chunks)])
+  expect(contrast).toBeGreaterThan(150)
 })
 
 test('enhance, hold compare, undo, reopen and save a copy offline', async ({ page }) => {

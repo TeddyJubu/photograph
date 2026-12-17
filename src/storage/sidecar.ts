@@ -104,7 +104,7 @@ function cloneCurve(c: Curve): Curve {
 }
 
 function sanitizeMask(s: unknown): Mask | null {
-  if (!isRecord(s) || typeof s.type !== 'string' || !MASK_TYPES.has(s.type) || s.type === 'brush') return null
+  if (!isRecord(s) || typeof s.type !== 'string' || !MASK_TYPES.has(s.type)) return null
   const m = newMask(s.type as MaskType)
   const pt = (p: unknown, def: [number, number]): [number, number] =>
     Array.isArray(p) ? [num(p[0], -1, 2, def[0]), num(p[1], -1, 2, def[1])] : [def[0], def[1]]
@@ -315,16 +315,21 @@ function defaultEdits(): Edits {
 }
 
 export function parseSidecar(text: string): Edits {
-  if (typeof text !== 'string' || text.length > MAX_SIDECAR_CHARS) return defaultEdits()
+  return tryParseSidecar(text) ?? defaultEdits()
+}
+
+// An explicit import must distinguish an unreadable file from an intentional reset.
+export function tryParseSidecar(text: string): Edits | null {
+  if (typeof text !== 'string' || text.length > MAX_SIDECAR_CHARS) return null
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
-    return defaultEdits()
+    return null
   }
-  if (!isRecord(raw)) return defaultEdits()
-  if (own(raw, 'app') && (typeof raw.app !== 'string' || !OWNED_APPS.has(raw.app.toLowerCase()))) return defaultEdits()
-  if (own(raw, 'v') && raw.v !== 1 && raw.v !== 2) return defaultEdits()
+  if (!isRecord(raw) || !isRecord(raw.recipe)) return null
+  if (own(raw, 'app') && (typeof raw.app !== 'string' || !OWNED_APPS.has(raw.app.toLowerCase()))) return null
+  if (own(raw, 'v') && raw.v !== 1 && raw.v !== 2) return null
   return {
     recipe: sanitizeRecipe(raw.recipe),
     rating: sanitizeRating(raw.rating),
