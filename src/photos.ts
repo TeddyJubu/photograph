@@ -1,9 +1,9 @@
 import { readFile } from '@tauri-apps/plugin-fs'
 import { decodeRaw } from './engine/raw/decoder'
 
-export type Photo = { name: string } & ({ file: File } | { path: string } | { url: string })
+export type Photo = { name: string; id?: string } & ({ file: File } | { path: string } | { url: string })
 
-const rawExtensions = [
+export const rawExtensions = [
   'cr2', 'cr3', 'crw', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'arq', 'dng', 'raf', 'orf',
   'ori', 'rw2', 'rwl', 'pef', 'srw', 'x3f', '3fr', 'fff', 'iiq', 'mos', 'erf', 'kdc',
   'dcr', 'dcs', 'mrw', 'mef', 'gpr', 'raw',

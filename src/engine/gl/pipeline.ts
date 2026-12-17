@@ -147,7 +147,7 @@ interface Pipe {
 
 const toF32 = (a: Vec): Float32Array => (a instanceof Float32Array ? a : Float32Array.from(a))
 
-const CTX_ATTRS: WebGLContextAttributes = {
+export const CTX_ATTRS: WebGLContextAttributes = {
   alpha: false,
   antialias: false,
   depth: false,

@@ -87,8 +87,12 @@ export class EngineSession {
     return { px: pipeline.readSource(bitmap, sw, sh, w, h, raw), w, h }
   }
 
+  analysisGrid(): PixelGrid {
+    return this.sourcePixels(320, 8)
+  }
+
   detectMask(kind: Detector, options?: { feather?: number; e?: number; d?: number }): Detection {
-    const planes = this.proxy ??= proxyPlanes(this.sourcePixels(320, 8))
+    const planes = this.proxy ??= proxyPlanes(this.analysisGrid())
     if (kind === 'sky') return skyMask(planes, options)
     if (kind === 'subject') return subjectMask(planes, options)
     return skinMask(planes)

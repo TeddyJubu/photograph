@@ -1,0 +1,410 @@
+import type { Recipe } from '../engine/model/recipe'
+import { sanitizeRecipe } from './sidecar'
+
+/**
+ * Local photo library.
+ *
+ * Browser fallback: IndexedDB `photograph-library` (stores `photos` + `blobs`),
+ * same-origin non-destructive migration from `safelight-library` and
+ * `lumens-library` (the old databases are left untouched), and localStorage
+ * preference migration `safelight.*` / `lumens.*` -> `photograph.*`.
+ *
+ * Desktop records carry `path`; originals stay on disk and are never copied
+ * into IndexedDB. Browser records without a path may keep the original Blob in
+ * the `blobs` store. Every recipe is run through `sanitizeRecipe` on write and
+ * on read, and only known Entry fields are persisted.
+ */
+
+export type Entry = {
+  id: string
+  name: string
+  path?: string
+  url?: string
+  thumb?: Blob
+  updated: number
+  recipe: Recipe
+  rating: number
+  flag: number
+  label: string
+}
+
+const DB_NAME = 'photograph-library'
+const DB_VERSION = 1
+// Older names, oldest first: later databases win ties on the same id.
+const LEGACY_DBS = ['safelight-library', 'lumens-library'] as const
+const PHOTOS = 'photos'
+const BLOBS = 'blobs'
+const LABELS = ['', 'red', 'amber', 'green', 'blue', 'purple']
+
+// Known legacy preference keys only. API keys, secrets and unknown settings
+// (e.g. `force`, `apiKey`, `token`, arbitrary keys) are never imported.
+const PREFERENCE_KEYS = [
+  'theme', 'sound', 'mode', 'libSort', 'libFilter', 'libSize', 'libSizeM',
+  'cullAdvance', 'export2', 'presets', 'nudged', 'lastPhoto', 'steerHint',
+  'ovMode', 'ltab', 'inviteOff', 'expSeq', 'drawer', 'clipGroups', 'claudeOpen',
+  'brushSnap', 'syncGroups',
+] as const
+
+type RawRecord = Record<string, unknown>
+
+// WebKit private data stores reject Blob values in IndexedDB transactions.
+async function pack(blob?: Blob) {
+  return blob && { bytes: await blob.arrayBuffer(), type: blob.type }
+}
+
+function unpack(raw: unknown): Blob | undefined {
+  if (raw instanceof Blob) return raw
+  if (raw instanceof ArrayBuffer) return new Blob([raw])
+  if (!raw || typeof raw !== 'object') return
+  const { bytes, type } = raw as RawRecord
+  if (bytes instanceof ArrayBuffer && typeof type === 'string') return new Blob([bytes], { type })
+}
+
+const memPhotos = new Map<string, Entry>()
+const memBlobs = new Map<string, Blob>()
+let current: IDBDatabase | null = null
+let ready: Promise<void> | null = null
+
+function sanitize(raw: unknown): Recipe {
+  const run = sanitizeRecipe as (value: unknown) => Recipe
+  try {
+    return run(raw)
+  } catch {
+    return run({})
+  }
+}
+
+function clampInt(value: unknown, lo: number, hi: number): number {
+  const n = Math.trunc(Number(value))
+  if (!Number.isFinite(n)) return lo > 0 ? lo : 0
+  return Math.min(hi, Math.max(lo, n))
+}
+
+function normalizeLabel(value: unknown): string {
+  return typeof value === 'string' && LABELS.includes(value) ? value : ''
+}
+
+function cleanEntry(input: Entry): Entry {
+  const id = typeof input?.id === 'string' ? input.id.trim() : ''
+  if (!id) throw new Error('Library entry id is required')
+  const updated = Number(input.updated)
+  const out: Entry = {
+    id,
+    name: String(input.name ?? 'Photo').slice(0, 200),
+    updated: Number.isFinite(updated) ? updated : Date.now(),
+    recipe: sanitize(input.recipe),
+    rating: clampInt(input.rating, 0, 5),
+    flag: clampInt(input.flag, -1, 1),
+    label: normalizeLabel(input.label),
+  }
+  if (typeof input.path === 'string' && input.path) out.path = input.path
+  if (typeof input.url === 'string' && input.url) out.url = input.url
+  if (typeof Blob !== 'undefined' && input.thumb instanceof Blob) out.thumb = input.thumb
+  return out
+}
+
+function rowToEntry(raw: unknown): Entry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as RawRecord
+  const id = typeof r.id === 'string' || typeof r.id === 'number' ? String(r.id).trim() : ''
+  if (!id) return null
+  const updated = Number(r.updated)
+  const out: Entry = {
+    id,
+    name: String(r.name ?? 'Photo').slice(0, 200),
+    updated: Number.isFinite(updated) ? updated : 0,
+    recipe: sanitize(r.recipe ?? r.P ?? {}),
+    rating: clampInt(r.rating, 0, 5),
+    flag: clampInt(r.flag, -1, 1),
+    label: normalizeLabel(r.label),
+  }
+  if (typeof r.path === 'string' && r.path) out.path = r.path
+  else if (r.fsrc && typeof r.fsrc === 'object') {
+    const fsrc = r.fsrc as RawRecord
+    if (typeof fsrc.path === 'string' && fsrc.path) out.path = fsrc.path
+    else if (typeof fsrc.root === 'string' && fsrc.root) out.path = fsrc.root
+  }
+  if (typeof r.url === 'string' && r.url) out.url = r.url
+  out.thumb = unpack(r.thumb)
+  return out
+}
+
+function legacyToEntry(raw: unknown): Entry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as RawRecord
+  const id = typeof r.id === 'string' || typeof r.id === 'number' ? String(r.id).trim() : ''
+  if (!id) return null
+  const added = Number(r.updated ?? r.added)
+  const out: Entry = {
+    id,
+    name: String(r.name ?? 'Photo').slice(0, 200),
+    updated: Number.isFinite(added) ? added : 0,
+    recipe: sanitize(r.recipe ?? r.P ?? {}),
+    rating: clampInt(r.rating, 0, 5),
+    flag: clampInt(r.flag, -1, 1),
+    label: normalizeLabel(r.label),
+  }
+  if (typeof r.path === 'string' && r.path) out.path = r.path
+  else if (r.fsrc && typeof r.fsrc === 'object') {
+    const fsrc = r.fsrc as RawRecord
+    if (typeof fsrc.path === 'string' && fsrc.path) out.path = fsrc.path
+    else if (typeof fsrc.root === 'string' && fsrc.root) out.path = fsrc.root
+  }
+  if (typeof r.url === 'string' && r.url) out.url = r.url
+  out.thumb = unpack(r.thumb) ?? unpack(r.thumb0)
+  return out
+}
+
+function openCurrent(): Promise<IDBDatabase | null> {
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) {
+        db?.close()
+        return
+      }
+      settled = true
+      resolve(db)
+    }
+    let req: IDBOpenDBRequest
+    try {
+      req = indexedDB.open(DB_NAME, DB_VERSION)
+    } catch {
+      finish(null)
+      return
+    }
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(PHOTOS)) db.createObjectStore(PHOTOS, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(BLOBS)) db.createObjectStore(BLOBS)
+    }
+    req.onsuccess = () => finish(req.result)
+    req.onerror = () => finish(null)
+    req.onblocked = () => finish(null)
+    setTimeout(() => finish(null), 8000)
+  })
+}
+
+// Open a legacy database without creating it: an upgrade attempt is aborted.
+function openLegacy(name: string): Promise<IDBDatabase | null> {
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) {
+        db?.close()
+        return
+      }
+      settled = true
+      resolve(db)
+    }
+    let req: IDBOpenDBRequest
+    try {
+      req = indexedDB.open(name)
+    } catch {
+      finish(null)
+      return
+    }
+    req.onupgradeneeded = () => {
+      try {
+        req.transaction?.abort()
+      } catch {
+        /* ignore */
+      }
+      finish(null)
+    }
+    req.onsuccess = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(PHOTOS)) finish(null)
+      else finish(db)
+    }
+    req.onerror = () => finish(null)
+    req.onblocked = () => finish(null)
+  })
+}
+
+function read<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+// Migrate metadata once per id. Keep references to old originals instead of
+// loading an entire RAW library into memory or duplicating it on disk.
+async function migrateLegacy(db: IDBDatabase) {
+  const existing = new Set(await read(db.transaction(PHOTOS).objectStore(PHOTOS).getAllKeys()))
+  const staged = new Map<string, { entry: Entry; origin: string; key: string }>()
+  for (const origin of LEGACY_DBS) {
+    const legacy = await openLegacy(origin)
+    if (!legacy) continue
+    try {
+      if (!legacy.objectStoreNames.contains(PHOTOS)) continue
+      const rows: RawRecord[] = await read(legacy.transaction(PHOTOS).objectStore(PHOTOS).getAll())
+      for (const row of rows) {
+        if (existing.has(String(row.id))) continue
+        const entry = legacyToEntry(row)
+        if (!entry || entry.updated < (staged.get(entry.id)?.entry.updated ?? -Infinity)) continue
+        staged.set(entry.id, { entry, origin, key: String(row.blob ?? entry.id) })
+      }
+    } finally { legacy.close() }
+  }
+  for (const { entry, origin, key } of staged.values()) {
+    const thumb = await pack(entry.thumb)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([PHOTOS, BLOBS], 'readwrite')
+      const photos = tx.objectStore(PHOTOS), blobs = tx.objectStore(BLOBS)
+      const check = photos.getKey(entry.id)
+      check.onsuccess = () => {
+        if (check.result !== undefined) return
+        photos.add({ ...entry, thumb })
+        if (entry.path) return
+        const prior = blobs.getKey(entry.id)
+        prior.onsuccess = () => {
+          if (prior.result === undefined) blobs.add({ origin, key }, entry.id)
+        }
+      }
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+  }
+}
+
+function ensure(): Promise<void> {
+  if (!ready) {
+    ready = (async () => {
+      migratePreferences()
+      const db = await openCurrent()
+      if (db) {
+        try {
+          await migrateLegacy(db)
+        } catch {
+          /* migration is best-effort; the current library still opens */
+        }
+      }
+      current = db
+    })()
+  }
+  return ready
+}
+
+function byUpdatedDesc(a: Entry, b: Entry): number {
+  return b.updated - a.updated
+}
+
+export async function entryFor(id: string) {
+  await ensure()
+  if (!current) return memPhotos.get(id)
+  return rowToEntry(await read(current.transaction(PHOTOS).objectStore(PHOTOS).get(id)))
+}
+
+/** Lists every library entry, newest update first. */
+export async function listEntries(): Promise<Entry[]> {
+  await ensure()
+  const db = current
+  if (!db) return [...memPhotos.values()].map(entry => ({ ...entry })).sort(byUpdatedDesc)
+  const rows = await new Promise<unknown[]>(resolve => {
+    let out: unknown[] = []
+    try {
+      const tx = db.transaction(PHOTOS, 'readonly')
+      const rq = tx.objectStore(PHOTOS).getAll()
+      rq.onsuccess = () => {
+        if (Array.isArray(rq.result)) out = rq.result as unknown[]
+      }
+      tx.oncomplete = () => resolve(out)
+      tx.onerror = tx.onabort = () => resolve(out)
+    } catch {
+      resolve(out)
+    }
+  })
+  const entries: Entry[] = []
+  for (const row of rows) {
+    const entry = rowToEntry(row)
+    if (entry) entries.push(entry)
+  }
+  return entries.sort(byUpdatedDesc)
+}
+
+/**
+ * Saves (or replaces) one entry. Recipes are sanitized and only known fields
+ * are stored. `original` is kept in the browser `blobs` store only when the
+ * entry has no desktop `path`; path records never store originals.
+ */
+export async function saveEntry(entry: Entry, original?: Blob): Promise<void> {
+  const clean = cleanEntry(entry)
+  await ensure()
+  const keepOriginal = !clean.path && typeof Blob !== 'undefined' && original instanceof Blob
+  const db = current
+  if (!db) {
+    memPhotos.set(clean.id, clean)
+    if (clean.path) memBlobs.delete(clean.id)
+    else if (keepOriginal) memBlobs.set(clean.id, original as Blob)
+    return
+  }
+  const thumb = await pack(clean.thumb)
+  const bytes = keepOriginal ? await pack(original) : undefined
+  await new Promise<void>((resolve, reject) => {
+    let tx: IDBTransaction
+    try {
+      tx = db.transaction([PHOTOS, BLOBS], 'readwrite')
+    } catch (error) {
+      reject(error)
+      return
+    }
+    tx.objectStore(PHOTOS).put({ ...clean, thumb })
+    if (bytes) tx.objectStore(BLOBS).put(bytes, clean.id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error || new Error('Library write aborted'))
+  })
+}
+
+/** Returns the stored original Blob for a browser record, if one exists. */
+export async function originalFor(id: string): Promise<Blob | undefined> {
+  await ensure()
+  const key = String(id)
+  if (memBlobs.has(key)) return memBlobs.get(key)
+  const db = current
+  if (!db) return undefined
+  const stored = await read(db.transaction(BLOBS).objectStore(BLOBS).get(key))
+  if (!stored || !LEGACY_DBS.includes(stored.origin)) return unpack(stored)
+  const legacy = await openLegacy(stored.origin)
+  if (!legacy) return
+  try {
+    if (legacy.objectStoreNames.contains(BLOBS)) {
+      return unpack(await read(legacy.transaction(BLOBS).objectStore(BLOBS).get(stored.key)))
+    }
+  } finally { legacy.close() }
+}
+
+/**
+ * Copies known preference keys from `safelight.*` / `lumens.*` to
+ * `photograph.*` without overwriting current values or deleting legacy keys.
+ * Only allow-listed preferences are copied; secrets and unknown keys are not.
+ */
+export function migratePreferences(): void {
+  try {
+    const ls = globalThis.localStorage
+    if (!ls) return
+    for (const key of PREFERENCE_KEYS) {
+      const dst = 'photograph.' + key
+      if (ls.getItem(dst) != null) continue
+      const src = ls.getItem('lumens.' + key) ?? ls.getItem('safelight.' + key)
+      if (src == null) continue
+      if (key === 'theme') {
+        // Legacy stored JSON (`"dark"`); current Appearance reads raw `dark`.
+        let value = src
+        try {
+          const parsed = JSON.parse(src)
+          if (typeof parsed === 'string') value = parsed
+        } catch {
+          /* already raw */
+        }
+        if (value === 'light' || value === 'dark') ls.setItem(dst, value)
+      } else {
+        ls.setItem(dst, src)
+      }
+    }
+  } catch {
+    /* storage unavailable or full: preferences simply stay unmigrated */
+  }
+}
