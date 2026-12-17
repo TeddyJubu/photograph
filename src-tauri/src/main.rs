@@ -1,3 +1,5 @@
+mod delivery;
+
 use tauri::{DragDropEvent, WindowEvent};
 use tauri_plugin_fs::FsExt;
 
@@ -5,6 +7,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![delivery::save_copy])
         .on_window_event(|window, event| {
             // The plugin's default drop handler also grants recursive directory access.
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {

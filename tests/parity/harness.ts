@@ -7,6 +7,7 @@ const legacyUrl = 'http://legacy.test/'
 // Expose the legacy closure without running boot(): no UI, library, sample or network jobs.
 const exposeLegacy = `window.legacy = {
   newP, LOOKS, S, GL, cpuRender, decodeRaw,
+  frameLayout, composeFrame, paintText, dateString, renderTiled, exportDims, exportOutDims, composePair, coverInto,
   newMask, skyMask, subjectMask, skinMask, refineRaster, growRegion, upsampleMask, applyEdge,
   objectRaster(img, geo, u, v) {
     const [x, y] = m3ap(geoMatrix(img, geo), u, v);

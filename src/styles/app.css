@@ -1,6 +1,32 @@
 @import "tailwindcss";
 
 @font-face {
+  font-family: Inter;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: "Playfair Display";
+  src: url("@fontsource-variable/playfair-display/files/playfair-display-latin-wght-normal.woff2");
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Playfair Display";
+  src: url("@fontsource-variable/playfair-display/files/playfair-display-latin-wght-italic.woff2");
+  font-style: italic;
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Courier Prime";
+  src: url("@fontsource/courier-prime/files/courier-prime-latin-400-normal.woff2");
+}
+@font-face {
+  font-family: Caveat;
+  src: url("@fontsource-variable/caveat/files/caveat-latin-wght-normal.woff2");
+  font-weight: 400 700;
+}
+
+@font-face {
   font-family: Archivo;
   src: url("@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2");
   font-weight: 100 900;

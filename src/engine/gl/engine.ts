@@ -16,6 +16,7 @@ export type Source = {
   readonly w: number
   readonly h: number
   readonly origW?: number
+  readonly origH?: number
   readonly stats?: { readonly p50: number, readonly air?: readonly number[] }
 }
 

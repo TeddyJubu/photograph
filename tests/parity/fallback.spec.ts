@@ -5,15 +5,12 @@ import { bundleIIFE, openLegacy } from './harness'
 import type * as Runner from './runner'
 
 declare const Parity: typeof Runner
-declare const legacy: { newP(): Recipe & { frame: unknown; text: unknown } }
+declare const legacy: { newP(): Recipe }
 
 test('Canvas 2D matches the legacy editor byte for byte', async ({ page }) => {
   // Expose the closure in memory instead of starting the legacy UI, library and sample jobs.
   const { blocked } = await openLegacy(page, '2d')
-  const defaults = await page.evaluate(() => {
-    const { frame, text, ...renderRecipe } = legacy.newP()
-    return renderRecipe
-  })
+  const defaults = await page.evaluate(() => legacy.newP())
   expect(newRecipe()).toEqual(defaults)
 
   // Run both sides in the same WebKit runtime, without shipping test hooks in the app.

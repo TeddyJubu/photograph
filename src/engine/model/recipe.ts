@@ -99,6 +99,30 @@ const sliders = {
 }
 export type Sliders = typeof sliders
 
+export const FRAME_STYLES = [
+  ['none', 'None'], ['white', 'White'], ['black', 'Black'], ['color', 'Colour'], ['film', 'Strip'],
+  ['instant', 'Instant'], ['rounded', 'Rounded'], ['ticket', 'Ticket'], ['scrap', 'Scrapbook'], ['gallery', 'Gallery'],
+] as const
+export const FRAME_ASPECTS = ['fit', '1:1', '4:5', '9:16', '3:2'] as const
+export const TEXT_FONTS = [
+  ['sans', 'Grotesk', '600 {s}px "Inter", "Helvetica Neue", Arial, sans-serif'],
+  ['serif', 'Didone', 'italic 400 {s}px "Playfair Display", "Didot", "Bodoni 72", Georgia, serif'],
+  ['mono', 'Typewriter', '500 {s}px "Courier Prime", "American Typewriter", "Courier New", ui-monospace, monospace'],
+  ['hand', 'Script', '500 {s}px "Caveat", "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive'],
+  ['wide', 'Display', '800 {s}px "Archivo", "Helvetica Neue", Arial Black, sans-serif'],
+  ['mast', 'Masthead', '700 {s}px "Playfair Display", "Didot", "Bodoni 72", Georgia, serif'],
+] as const
+export type FrameStyle = typeof FRAME_STYLES[number][0]
+export type FrameAspect = typeof FRAME_ASPECTS[number]
+export type TextFont = typeof TEXT_FONTS[number][0]
+export type Frame = {
+  style: FrameStyle; size: number; color: string; aspect: FrameAspect; date: boolean; dateText: string
+}
+export type TextLayer = {
+  t: string; font: TextFont; size: number; x: number; y: number; color: string
+  align: 'left' | 'center' | 'right'; ls?: number; up?: boolean
+}
+
 export type Recipe = Sliders & {
   look: string
   curve: Record<'rgb' | 'r' | 'g' | 'b', Curve>
@@ -107,6 +131,8 @@ export type Recipe = Sliders & {
   geo: Geometry
   masks: Mask[]
   spots: Spot[]
+  frame: Frame
+  text: TextLayer[]
 }
 
 export function newAdj(): MaskAdj {
@@ -151,6 +177,8 @@ export function newRecipe(): Recipe {
     },
     masks: [],
     spots: [],
+    frame: { style: 'none', size: 5, color: '#f3efe6', aspect: 'fit', date: false, dateText: '' },
+    text: [],
   }
 }
 

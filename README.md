@@ -117,4 +117,19 @@ WebKit compares the generated masks, region grids and edited RGBA output
 against the legacy editor in both GPU modes. Fixtures include a synthetic
 scene, a flat rejection case and the tracked portrait WebP. The RAW test
 also checks subject detection after context restoration. These are engine
-APIs, not viewer controls. Frames, text and tiled export remain unported.
+APIs, not viewer controls.
+
+### Export and replay
+
+`renderExport(source, recipe, options)` expects the decoded original, not a
+preview. It snapshots edits, renders overlapping 1536px tiles in a separate
+session and returns the encoded blob, format and dimensions. It supports
+frames, date stamps, text, comparison layouts, Post and Story. WebKit may
+encode PNG instead of WebP; use the returned format for the filename.
+JPEG metadata is rebuilt from selected camera fields, never GPS. Set
+`exif: false` to omit it. `exportReplay` prefers MP4 and falls back to WebM
+when supported. Both operations accept an abort signal.
+
+`saveCopy` uses a native save sheet and exclusive file creation on desktop.
+Choose a new name: existing files and symlinks are never replaced. Browser
+builds use the browser download manager.
