@@ -3,13 +3,17 @@
 .AppleDouble
 .LSOverride
 
-# Node / Vite (future Phase 1 scaffold)
+# Node / Vite
 node_modules/
 dist/
 *.local
 .pnpm-store/
 
-# Tauri (future)
+public/lib/flashraw/
+test-results/
+playwright-report/
+
+# Tauri
 src-tauri/target/
 src-tauri/gen/
 

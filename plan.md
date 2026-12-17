@@ -51,9 +51,9 @@
 |---|---|---|
 | Desktop shell | **Tauri v2** (macOS only for v1) | Dynamic Light/Dark Overlay titlebar, file associations, Dock drops |
 | Package manager | **pnpm** | Clean peer-dep resolution |
-| UI framework | **React 19 + TypeScript + Vite** | shadcn/ui natively targets React 19 |
+| UI framework | **React 19 + TypeScript + Vite** | |
 | Styling | **Tailwind CSS 4** via `@tailwindcss/vite` | |
-| Components | **shadcn/ui** | Decide Base UI (`@base-ui/react`, new default) vs Radix (`init -t vite --base radix`) at scaffold time; Base UI preferred (lighter, actively maintained) |
+| Components | **[UI SDK](https://ui-sdk.dev/)** | `@ui-sdk/react` + `@ui-sdk/core`, styled locally with Photograph tokens |
 | Fonts | **`@fontsource-variable/*`** (Inter, Playfair Display, Caveat, Courier Prime, Archivo) | Bundled by Vite, zero network, zero FOUT |
 | Editor engine | **Ported** from `index.html` → typed TS modules | WebGL2 + shaders extracted verbatim |
 | RAW | `lib/flashraw/` unchanged in `public/lib/flashraw/` | SIMD-only, single worker |
@@ -70,7 +70,7 @@ Photograph/                          (repo root)
 ├─ index.html  lib/  thumb.png      legacy reference (kept read-only until parity gate passes)
 ├─ comment.md                       audit review (delete after plan is locked)
 ├─ src/                             React 19 + TS app
-│  ├─ ui/                           shadcn/ui primitives + Photograph design system
+│  ├─ ui/                           UI SDK primitives + Photograph design system
 │  ├─ features/
 │  │   ├─ home/                     Welcome / Recent Edits / Linked Folders
 │  │   ├─ editor/                   canvas host, Simple tabs, Pro sidebar, filmstrip
@@ -177,7 +177,7 @@ Photograph/                          (repo root)
 ## 5. Phases & Done Gates
 
 ### Phase 1 — Desktop & Build Foundation
-React 19 + Vite + pnpm + Tailwind 4 (`@tailwindcss/vite`) + shadcn/ui; Tauri v2 dynamic
+React 19 + Vite + pnpm + Tailwind 4 (`@tailwindcss/vite`) + UI SDK; Tauri v2 dynamic
 Light/Dark Overlay titlebar, proper icon, `@fontsource-variable/*`, `public/lib/flashraw/`
 (SIMD-only, single worker), native `onDragDropEvent`, app renamed **Photograph**.
 - [ ] App launches offline in <1 s
@@ -286,7 +286,7 @@ P/X/1–5 Cull · Reveal Original in Finder · native save sheet · Drag-out + C
   it is a full-page chat shell with text-only composer, hardcoded English, ignores
   reduced-motion, mobile-breaks <768px, ~25 heavy deps (d3/katex/remark/highlighter).
 - Build the compact right-side drawer, inline critique cards, and cull badges with our own
-  shadcn/ui primitives + `<Renderer />`. Custom photo-aware composer (attaches image + context).
+  UI SDK primitives + `<Renderer />`. Custom photo-aware composer (attaches image + context).
 
 ### 7.2 Two-tier AI
 - **Tier 0 — Instant, offline, $0 (never routed through an LLM):** Auto-Enhance (`fixRecipe`),

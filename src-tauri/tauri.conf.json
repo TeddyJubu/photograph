@@ -1,0 +1,47 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Photograph",
+  "version": "0.1.0",
+  "identifier": "com.photograph.app",
+  "plugins": {
+    "fs": { "scopeDroppedPaths": false }
+  },
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "title": "Photograph",
+      "width": 1180,
+      "height": 780,
+      "minWidth": 680,
+      "minHeight": 520,
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true,
+      "trafficLightPosition": { "x": 16, "y": 22 },
+      "dragDropEnabled": true
+    }],
+    "security": {
+      "capabilities": [{
+        "identifier": "photo-viewer",
+        "windows": ["main"],
+        "permissions": [
+          "core:event:allow-listen", "core:event:allow-unlisten",
+          "core:window:allow-set-theme", "core:window:allow-start-dragging",
+          "dialog:allow-open", "fs:allow-read-file"
+        ]
+      }],
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",
+      "devCsp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "macOS": { "minimumSystemVersion": "13.3" }
+  }
+}
