@@ -6,6 +6,7 @@ import { extname, join, normalize, resolve } from 'node:path'
 
 const root = resolve(process.cwd(), 'dist')
 const port = Number(process.env.PORT || 4173)
+const host = process.env.HOST || '127.0.0.1'
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -54,6 +55,6 @@ const server = createServer(async (req, res) => {
   }
 })
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`serving ${root} at http://127.0.0.1:${port}`)
+server.listen(port, host, () => {
+  console.log(`serving ${root} at http://${host}:${port}`)
 })
