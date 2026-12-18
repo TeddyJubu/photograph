@@ -15,28 +15,10 @@ import {
 import { Check, ChevronDown, Cloud, HardDrive } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../ui'
+import {
+  CLOUD_PROVIDERS, DEFAULT_PROVIDER, LOCAL_ENDPOINTS, LOCAL_PROVIDERS, providers, type Provider,
+} from './providers'
 import './provider.css'
-
-export type Provider = 'ollama' | 'studio' | 'mlx' | 'openai' | 'anthropic' | 'google'
-
-// Local providers come first so the default selection stays on this Mac.
-export const providers: Record<Provider, { name: string; model: string; local: boolean }> = {
-  ollama: { name: 'Ollama', model: 'llama3.2-vision:11b', local: true },
-  studio: { name: 'LM Studio', model: 'qwen2.5-vl-7b-instruct', local: true },
-  mlx: { name: 'Apple MLX', model: 'mlx-community/Qwen2.5-VL-7B-Instruct-4bit', local: true },
-  openai: { name: 'OpenAI', model: 'gpt-4o-mini', local: false },
-  anthropic: { name: 'Anthropic', model: 'claude-sonnet-4-5', local: false },
-  google: { name: 'Google Gemini', model: 'gemini-2.5-flash', local: false },
-}
-
-const DEFAULT_PROVIDER: Provider = 'ollama'
-const LOCAL_PROVIDERS: readonly Provider[] = ['ollama', 'studio', 'mlx']
-const CLOUD_PROVIDERS: readonly Provider[] = ['openai', 'anthropic', 'google']
-const LOCAL_ENDPOINTS: Partial<Record<Provider, string>> = {
-  ollama: 'localhost:11434',
-  studio: 'localhost:1234',
-  mlx: 'localhost:8080',
-}
 
 type KeyState = 'idle' | 'checking' | 'saved' | 'missing' | 'unavailable' | 'error'
 type Busy = 'save' | 'forget' | null

@@ -4,6 +4,8 @@ import { createContext, useContext, useState } from 'react'
 import { z } from 'zod'
 import { Button } from '../../ui'
 import { limits, type Delta } from './context'
+// Bundled by default: the photograph-photo-editor skill's in-app pass guide.
+import skill from '../../../.agents/skills/photograph-photo-editor/references/in-app-assistant.md?raw'
 
 const kinds = ['PhotoCard', 'CritiqueCard', 'AdjustmentSuggestion', 'PresetCard', 'CullBadge'] as const
 const slider = z.enum(Object.keys(limits) as [keyof Delta, ...(keyof Delta)[]])

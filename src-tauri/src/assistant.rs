@@ -103,6 +103,7 @@ enum Provider {
     Openai,
     Anthropic,
     Google,
+    Meta,
 }
 
 impl Provider {
@@ -114,6 +115,7 @@ impl Provider {
             "openai" => Ok(Self::Openai),
             "anthropic" => Ok(Self::Anthropic),
             "google" => Ok(Self::Google),
+            "meta" => Ok(Self::Meta),
             _ => Err(ERR_PROVIDER_UNSUPPORTED.to_owned()),
         }
     }
@@ -126,6 +128,7 @@ impl Provider {
             Self::Openai => "openai",
             Self::Anthropic => "anthropic",
             Self::Google => "google",
+            Self::Meta => "meta",
         }
     }
 
@@ -228,6 +231,7 @@ fn endpoint(provider: Provider, model: &str) -> Result<String, String> {
         Provider::Studio => Ok("http://127.0.0.1:1234/v1/chat/completions".to_owned()),
         Provider::Mlx => Ok("http://127.0.0.1:8080/v1/chat/completions".to_owned()),
         Provider::Openai => Ok("https://api.openai.com/v1/chat/completions".to_owned()),
+        Provider::Meta => Ok("https://api.meta.ai/v1/chat/completions".to_owned()),
         Provider::Anthropic => Ok("https://api.anthropic.com/v1/messages".to_owned()),
         Provider::Google => {
             validate_model(Provider::Google, model)?;
@@ -247,7 +251,7 @@ fn build_payload(
 ) -> Result<Value, String> {
     let has_image = !jpeg.is_empty();
     match provider {
-        Provider::Ollama | Provider::Studio | Provider::Mlx | Provider::Openai => {
+        Provider::Ollama | Provider::Studio | Provider::Mlx | Provider::Openai | Provider::Meta => {
             let user_content = if has_image {
                 json!([
                     {"type": "text", "text": prompt},
@@ -264,11 +268,15 @@ fn build_payload(
                 messages.push(json!({"role": "system", "content": system}));
             }
             messages.push(json!({"role": "user", "content": user_content}));
-            Ok(json!({
+            let mut body = json!({
                 "model": model,
                 "stream": true,
                 "messages": messages
-            }))
+            });
+            if provider == Provider::Meta {
+                body["reasoning_effort"] = Value::String("low".to_owned());
+            }
+            Ok(body)
         }
         Provider::Anthropic => {
             let mut content = Vec::new();
@@ -337,7 +345,7 @@ fn apply_auth(
 ) -> Result<reqwest::RequestBuilder, String> {
     match provider {
         Provider::Ollama | Provider::Studio | Provider::Mlx => Ok(builder),
-        Provider::Openai => {
+        Provider::Openai | Provider::Meta => {
             let key = key.ok_or_else(|| ERR_NO_KEY.to_owned())?;
             Ok(builder.header(AUTHORIZATION, sensitive_header(&format!("Bearer {key}"))?))
         }
@@ -546,7 +554,7 @@ fn decode_sse_event(provider: Provider, data: &str) -> Result<EventOutcome, Stri
     }
     let mut deltas = Vec::new();
     match provider {
-        Provider::Ollama | Provider::Studio | Provider::Mlx | Provider::Openai => {
+        Provider::Ollama | Provider::Studio | Provider::Mlx | Provider::Openai | Provider::Meta => {
             if let Some(text) = value
                 .get("choices")
                 .and_then(Value::as_array)
@@ -807,6 +815,7 @@ mod tests {
             ("studio", "http://127.0.0.1:1234/v1/chat/completions"),
             ("mlx", "http://127.0.0.1:8080/v1/chat/completions"),
             ("openai", "https://api.openai.com/v1/chat/completions"),
+            ("meta", "https://api.meta.ai/v1/chat/completions"),
             ("anthropic", "https://api.anthropic.com/v1/messages"),
         ] {
             let provider = Provider::parse(name).unwrap();
@@ -835,6 +844,7 @@ mod tests {
     #[test]
     fn model_validation_blocks_url_injection() {
         assert!(validate_model(Provider::Openai, "gpt-4o-mini").is_ok());
+        assert!(validate_model(Provider::Meta, "muse-ember-1.1").is_ok());
         assert!(validate_model(Provider::Ollama, "llama3.2:3b").is_ok());
         assert!(validate_model(Provider::Ollama, "library/llama3").is_ok());
         assert!(validate_model(Provider::Google, "gemini-2.5-flash").is_ok());
@@ -911,6 +921,25 @@ mod tests {
         assert_eq!(local["messages"].as_array().unwrap().len(), 1);
         assert_eq!(local["messages"][0]["role"], "user");
         assert!(local["messages"][0]["content"].is_string());
+
+        let meta = build_payload(
+            Provider::Meta,
+            "muse-ember-1.1",
+            "Warm it",
+            "Be brief",
+            "/9j/4A==",
+        )
+        .unwrap();
+        assert_eq!(meta["model"], "muse-ember-1.1");
+        assert_eq!(meta["stream"], true);
+        assert_eq!(meta["reasoning_effort"], "low");
+        assert_eq!(meta["messages"][0]["role"], "system");
+        assert_eq!(meta["messages"][0]["content"], "Be brief");
+        assert_eq!(meta["messages"][1]["content"][0]["text"], "Warm it");
+        assert_eq!(
+            meta["messages"][1]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,/9j/4A=="
+        );
 
         let anthropic = build_payload(
             Provider::Anthropic,
@@ -1019,7 +1048,15 @@ mod tests {
             ),
             vec![" local".to_owned()]
         );
+        assert_eq!(
+            deltas(
+                Provider::Meta,
+                r#"{"choices":[{"delta":{"content":" from Meta"}}]}"#
+            ),
+            vec![" from Meta".to_owned()]
+        );
         assert!(is_done(Provider::Openai, "[DONE]"));
+        assert!(is_done(Provider::Meta, "[DONE]"));
         assert_eq!(
             deltas(
                 Provider::Anthropic,
@@ -1063,6 +1100,36 @@ mod tests {
         .unwrap();
         assert_eq!(error, ERR_PROVIDER_REPORTED);
         assert!(!error.contains("secret detail"));
+    }
+
+    #[test]
+    fn meta_uses_bearer_auth() {
+        let client = build_client().unwrap();
+        let url = endpoint(Provider::Meta, "muse-ember-1.1").unwrap();
+        let request = apply_auth(client.post(url), Provider::Meta, Some("meta-test-key"))
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(
+            request
+                .headers()
+                .get(AUTHORIZATION)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "Bearer meta-test-key"
+        );
+        assert_eq!(
+            apply_auth(
+                build_client()
+                    .unwrap()
+                    .post("https://api.meta.ai/v1/chat/completions"),
+                Provider::Meta,
+                None
+            )
+            .unwrap_err(),
+            ERR_NO_KEY
+        );
     }
 
     #[test]

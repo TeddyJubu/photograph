@@ -8,7 +8,8 @@ import type { ProProps } from '../editor/contract'
 import { Button } from '../../ui'
 import { parseCards, PhotoSuggestion, systemPrompt, type Card } from './cards'
 import { applicableDelta, describePoint, limits, snapshot, suggestion, withSelection, type Delta } from './context'
-import { ProviderSettings, providers, type Provider } from './ProviderSettings'
+import { ProviderSettings } from './ProviderSettings'
+import { providers, type Provider } from './providers'
 import './assistant.css'
 
 // Keep cards actionable for the selected mask: drop unsupported channels and
