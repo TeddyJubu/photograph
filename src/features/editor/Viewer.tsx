@@ -16,9 +16,11 @@ import {
   sidecarRecipe, versionsFor, writeSidecar,
 } from '../../storage/edits'
 import type { Entry } from '../../storage/library'
+import type { AgentActivity } from '../assistant/activity'
 import { Button, Note } from '../../ui'
 import type { ProProps, ProTab, Tool } from './contract'
 import { CanvasOverlay, type CanvasBox } from './CanvasOverlay'
+import { AgentScan } from './AgentScan'
 import { ExportSheet } from './ExportSheet'
 import { Filmstrip } from './Filmstrip'
 import { commit, historyOf, jump, move, toLocalEdits, type History } from './history'
@@ -130,6 +132,7 @@ function Editor({
   const [soloLayer, setSoloLayer] = useState(false)
   const [assist, setAssist] = useState(false)
   const [tool, setTool] = useState<Tool>('view')
+  const [agent, setAgent] = useState<AgentActivity>()
   const [point, setPoint] = useState<ProProps['point']>(null)
   const [brushCursor, setBrushCursor] = useState({ size: 12, feather: 60, erase: false })
   const [dark, setDark] = useState(false)
@@ -566,6 +569,7 @@ function Editor({
             <CanvasOverlay image={image} recipe={recipe} tool={tool} selectedMask={selectedMask}
               brushCursor={brushCursor} overlayMode={overlayMode} layersBypassed={layersBypassed} soloLayer={soloLayer}
               active={pro} canvasBox={canvasBox} pointerUv={pointerUv} onChangeRecipe={change} />
+            {assist && <AgentScan canvas={canvas} activity={agent} />}
           </div>
           {split && <input className="split-range" aria-label="Comparison divider" type="range" min={0} max={100} value={divider} onChange={e => setDivider(+e.target.value)} />}
           <div className="tools details">
@@ -589,7 +593,7 @@ function Editor({
           {image.cpu && <div className="inspector-note"><Note>Basic preview: WebGL is unavailable.</Note></div>}
           {assist ? <Suspense fallback={<div className="inspector-note"><Note>Opening assistant…</Note></div>}>
             <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={change} undo={() => undo(-1)}
-              aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} />
+              aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} onActivity={setAgent} />
           </Suspense> : pro ? <ProPanel {...controls} photoName={photo.name} tool={tool} setTool={setTool} point={point}
             tab={proTab} setTab={setProTab}
             layers={{ selectedMask, setSelectedMask, overlayMode, setOverlayMode, layersBypassed, setLayersBypassed, soloLayer, setSoloLayer }}

@@ -442,3 +442,100 @@
   .ui-spin, .ui-skeleton { animation: none !important; }
   .ui-btn, .ui-chip, .ui-swatch, .ui-slider__value, .ui-slider [data-slot="slider-thumb"] { transition: none; }
 }
+
+/* ---------- Shimmer (text that is being worked on) ---------- */
+
+/* shadcn's `shimmer` utility; Trace applies it to running titles. */
+.ui-shimmer,
+.ui-trace-line[data-status="running"] .ui-trace-title {
+  --shimmer-color: var(--ink);
+  color: transparent;
+  background: linear-gradient(var(--shimmer-angle, 100deg),
+      color-mix(in srgb, var(--shimmer-color) 45%, transparent) 35%,
+      var(--shimmer-color) 50%,
+      color-mix(in srgb, var(--shimmer-color) 45%, transparent) 65%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: ui-text-shimmer var(--shimmer-duration, 2s) linear infinite;
+}
+@keyframes ui-text-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+
+/* ---------- Trace (agent steps) ---------- */
+
+.ui-trace { display: grid; gap: 2px; min-width: 0; font-size: 12.5px; }
+.ui-trace .ui-trace { padding-left: 11px; margin-left: 7px; border-left: 1px solid var(--line); }
+.ui-trace-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 4px 0;
+  color: var(--ink);
+  line-height: 18px;
+  text-align: left;
+}
+.ui-trace-line[data-status="pending"] { color: var(--muted); }
+.ui-trace-line[data-status="pending"] .ui-trace-icon { opacity: .55; }
+.ui-trace-line[data-status="error"] .ui-trace-icon,
+.ui-trace-line[data-status="error"] .ui-trace-title { color: var(--accent); }
+.ui-trace-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+  color: var(--muted);
+}
+.ui-trace-icon svg { width: 15px; height: 15px; }
+.ui-trace-line[data-status="done"] > .ui-trace-icon:first-child { color: var(--ink); }
+.ui-trace-line[data-status="running"] > .ui-trace-icon:first-child { color: var(--accent); }
+.ui-trace-title { font-weight: 500; overflow-wrap: anywhere; }
+.ui-trace-description { color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ui-trace-line > .ui-trace-description { flex: 1; min-width: 0; }
+.ui-trace-line > .ui-trace-icon:last-child:not(:first-child) { margin-left: auto; }
+
+.ui-trace-trigger {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ui-trace-trigger > .ui-trace-line { flex: 1; }
+.ui-trace-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-trace-trigger:hover .ui-trace-chevron { color: var(--ink); }
+.ui-trace-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 6px;
+  color: var(--muted);
+  transition: transform var(--duration-base) var(--ease-standard), color var(--duration-fast) ease;
+}
+.ui-trace-trigger[data-open] .ui-trace-chevron { transform: rotate(180deg); }
+.ui-trace-content {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition: height var(--duration-base) var(--ease-standard);
+}
+.ui-trace-content:is([data-starting-style], [data-ending-style]) { height: 0; }
+.ui-trace-content[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-shimmer, .ui-trace-line[data-status="running"] .ui-trace-title {
+    animation: none;
+    color: var(--ink);
+    background: none;
+  }
+  .ui-trace-content, .ui-trace-chevron { transition: none; }
+}

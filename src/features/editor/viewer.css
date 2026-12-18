@@ -131,3 +131,76 @@
 @media (max-width: 670px) and (max-height: 640px) {
   .workspace { grid-template-rows: minmax(0, 58%) minmax(0, 42%); }
 }
+
+/* ---------- Assistant at work ---------- */
+
+.agent-scan {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+  animation: agent-scan-in var(--duration-base) var(--ease-out);
+}
+.agent-scan::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgb(0 0 0 / 0.28));
+}
+.agent-scan__beam {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom,
+    transparent 62%,
+    color-mix(in srgb, var(--accent) 22%, transparent) 94%,
+    color-mix(in srgb, white 75%, var(--accent)) 99.4%,
+    transparent 100%);
+  mix-blend-mode: screen;
+  transform: translateY(-100%);
+  animation: agent-sweep 2.2s var(--ease-standard) infinite;
+}
+.agent-scan[data-stage="capture"] .agent-scan__beam { animation-duration: 1s; }
+.agent-scan[data-stage="write"] .agent-scan__beam { animation-duration: 3.4s; opacity: .55; }
+.agent-scan__caption {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+.agent-scan__time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.agent-scan__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: agent-pulse 1.2s ease-in-out infinite;
+}
+@keyframes agent-sweep {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+@keyframes agent-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
+}
+@keyframes agent-scan-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .agent-scan, .agent-scan__dot { animation: none; }
+  .agent-scan__beam { display: none; }
+}

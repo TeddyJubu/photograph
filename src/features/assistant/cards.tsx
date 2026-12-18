@@ -33,6 +33,31 @@ export function parseCards(text: string, streaming: boolean) {
   return cards
 }
 
+// Reads the title and note out of the unfinished last line so the panel can
+// show a suggestion being written. Display text only: never an edit.
+export function draftCard(text: string): { title: string; note: string } | undefined {
+  const line = text.slice(0, 32768).split('\n').pop() ?? ''
+  if (!line.trim().startsWith('{') || line.length > 4096) return undefined
+  const field = (key: string) => {
+    const match = line.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`))
+    if (!match) return ''
+    return match[1].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '').replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_, c: string) =>
+      c[0] === 'u' ? String.fromCharCode(parseInt(c.slice(1), 16)) : c === 'n' || c === 't' ? ' ' : c)
+  }
+  const draft = { title: field('title').slice(0, 80), note: field('note').slice(0, 800) }
+  return draft.title || draft.note ? draft : undefined
+}
+
+// The streamed reply as plain text: card lines become "Title — note", other
+// prose passes through, and half-written JSON is hidden until it has text.
+export function replyText(text: string) {
+  return text.slice(0, 32768).split('\n').map(line => {
+    if (!line.trim().startsWith('{')) return line.trim()
+    const card = draftCard(line)
+    return card ? [card.title, card.note].filter(Boolean).join(' — ') : ''
+  }).filter(Boolean).join('\n')
+}
+
 const LABELS: Record<keyof Delta, string> = {
   exposure: 'Exposure',
   contrast: 'Contrast',
