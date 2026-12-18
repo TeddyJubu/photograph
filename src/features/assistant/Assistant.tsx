@@ -12,7 +12,7 @@ import { parseCards, PhotoSuggestion, systemPrompt, type Card } from './cards'
 import { applicableDelta, describePoint, limits, snapshot, suggestion, withSelection, type Delta } from './context'
 import { Suggestion, Suggestions } from './elements/Suggestion'
 import { ProviderSettings } from './ProviderSettings'
-import { DEFAULT_PROVIDER, isProvider, providers, type Provider } from './providers'
+import { DEFAULT_PROVIDER, isCliProvider, isProvider, providers, type Provider } from './providers'
 import { RunTrace, type Run } from './RunTrace'
 import './assistant.css'
 import './elements/elements.css'
@@ -84,6 +84,9 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   const thread = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const scope = providers[provider]
+  const missing = scope.cli
+    ? `${scope.name} was not found on this Mac. Install it and sign in from Terminal.`
+    : `Add your ${scope.name} API key to start.`
   const desktop = isTauri()
 
   const working = busy ? turns.find(turn => turn.run && !turn.run.outcome)?.run : undefined
@@ -103,7 +106,10 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     setKeySaved(undefined)
     if (!desktop) return
     let current = true
-    invoke<boolean>('key_status', { provider }).then(saved => { if (current) setKeySaved(saved) }, () => {})
+    const ready = isCliProvider(provider)
+      ? invoke<string | null>('cli_status', { provider }).then(path => !!path)
+      : invoke<boolean>('key_status', { provider })
+    ready.then(saved => { if (current) setKeySaved(saved) }, () => {})
     return () => { current = false }
   }, [provider, desktop])
 
@@ -213,7 +219,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     const text0 = request.trim()
     if (!desktop || active.current || !text0 || !model.trim() || aiming) return
     if (keySaved === false) {
-      setNotice(`Add your ${scope.name} API key in settings to start.`)
+      setNotice(scope.cli ? missing : `Add your ${scope.name} API key in settings to start.`)
       return
     }
     const token = active.current = Symbol()
@@ -260,8 +266,10 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
           ? 'Vibrance cannot be adjusted on a selected area. Ask for another change.'
           : 'No usable suggestion came back. Try rephrasing, or another model in settings.',
       }, { outcome: 'done', finished: since(started) })
-    } catch {
-      update({ note: 'Request failed. Check the provider, model and API key in settings.' },
+    } catch (reason) {
+      // CLI errors are fixed, user-safe messages from the desktop backend.
+      update({ note: scope.cli && typeof reason === 'string' ? reason
+        : 'Request failed. Check the provider, model and API key in settings.' },
         { outcome: 'error', finished: since(started) })
     } finally {
       if (active.current === token) {
@@ -278,7 +286,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
 
   const canSend = desktop && !!prompt.trim() && !!model.trim() && !aiming
   const blocked = !desktop ? 'Model requests need the desktop app.'
-    : keySaved === false ? `Add your ${scope.name} API key to start.` : ''
+    : keySaved === false ? missing : ''
 
   return <section className="assistant" aria-label="Photo assistant">
     <header className="assistant-head">

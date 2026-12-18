@@ -69,6 +69,7 @@ fn main() {
             finder::reveal_photo,
             assistant::assist,
             assistant::cancel_assist,
+            assistant::cli_status,
             assistant::key_status,
             assistant::store_key,
             assistant::remove_key,
