@@ -3,21 +3,16 @@ import { Input } from '@ui-sdk/react/input'
 import {
   Select,
   SelectContent,
-  SelectGroup,
-  SelectGroupLabel,
   SelectItem,
   SelectItemIndicator,
   SelectLabel,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@ui-sdk/react/select'
-import { Check, ChevronDown, Cloud, HardDrive } from 'lucide-react'
+import { Check, ChevronDown, Cloud } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../ui'
-import {
-  CLOUD_PROVIDERS, DEFAULT_PROVIDER, LOCAL_ENDPOINTS, LOCAL_PROVIDERS, providers, type Provider,
-} from './providers'
+import { DEFAULT_PROVIDER, isProvider, PROVIDERS, providers, type Provider } from './providers'
 import './provider.css'
 
 type KeyState = 'idle' | 'checking' | 'saved' | 'missing' | 'unavailable' | 'error'
@@ -33,25 +28,22 @@ const KEY_STATE_TEXT: Record<KeyState, string> = {
   error: 'Could not check for a saved API key.',
 }
 
-function isProvider(value: string | null): value is Provider {
-  return value !== null && Object.prototype.hasOwnProperty.call(providers, value)
-}
-
 export function ProviderSettings({
   provider,
   model,
   onChange,
+  onKeyChange,
   disabled,
 }: {
   provider: Provider
   model: string
   onChange: (provider: Provider, model: string) => void
+  /** Reports whether the selected provider has a saved key, after each check, save or removal. */
+  onKeyChange?: (saved: boolean) => void
   disabled: boolean
 }) {
   const current: Provider = isProvider(provider) ? provider : DEFAULT_PROVIDER
   const info = providers[current]
-  const local = info.local
-  const endpoint = LOCAL_ENDPOINTS[current]
   const desktop = isTauri()
   const uid = useId()
   const titleId = `${uid}-title`
@@ -84,10 +76,6 @@ export function ProviderSettings({
     if (keyRef.current) keyRef.current.value = ''
     setNotice(null)
     const token = ++statusToken.current
-    if (providers[current].local) {
-      setKeyState('idle')
-      return
-    }
     if (!desktop) {
       setKeyState('unavailable')
       return
@@ -107,6 +95,10 @@ export function ProviderSettings({
     }
   }, [current, desktop])
 
+  useEffect(() => {
+    if (keyState === 'saved' || keyState === 'missing') onKeyChange?.(keyState === 'saved')
+  }, [keyState])
+
   function chooseProvider(value: Provider | null) {
     if (!isProvider(value) || value === current) return
     onChange(value, providers[value].model)
@@ -114,7 +106,7 @@ export function ProviderSettings({
 
   async function saveKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (locked || local || !desktop || busyRef.current) return
+    if (locked || !desktop || busyRef.current) return
     const input = keyRef.current
     const key = input?.value.trim() ?? ''
     if (input) input.value = ''
@@ -150,7 +142,7 @@ export function ProviderSettings({
   }
 
   async function forgetKey() {
-    if (locked || local || !desktop || busyRef.current) return
+    if (locked || !desktop || busyRef.current) return
     const input = keyRef.current
     if (input) input.value = ''
     const target = current
@@ -175,7 +167,7 @@ export function ProviderSettings({
     }
   }
 
-  const statusText = local ? '' : notice?.text ?? KEY_STATE_TEXT[keyState]
+  const statusText = notice?.text ?? KEY_STATE_TEXT[keyState]
   const forgetDisabled = locked || !desktop || keyState === 'checking' || keyState === 'missing'
 
   return (
@@ -183,13 +175,10 @@ export function ProviderSettings({
       <header className="prov-head">
         <div className="prov-heading">
           <span className="prov-icon" aria-hidden="true">
-            {local ? <HardDrive aria-hidden="true" /> : <Cloud aria-hidden="true" />}
+            <Cloud aria-hidden="true" />
           </span>
           <h3 id={titleId}>AI provider</h3>
         </div>
-        <span className="prov-badge" data-local={local || undefined}>
-          {local ? 'Local' : 'Cloud'}
-        </span>
       </header>
 
       <div className="prov-field">
@@ -200,29 +189,14 @@ export function ProviderSettings({
             <ChevronDown aria-hidden="true" />
           </SelectTrigger>
           <SelectContent className="prov-select-content" sideOffset={6} collisionPadding={8}>
-            <SelectGroup>
-              <SelectGroupLabel>On this Mac</SelectGroupLabel>
-              {LOCAL_PROVIDERS.map(key => (
-                <SelectItem key={key} value={key} className="prov-select-item">
-                  <span className="prov-select-name">{providers[key].name}</span>
-                  <SelectItemIndicator>
-                    <Check aria-hidden="true" />
-                  </SelectItemIndicator>
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectGroupLabel>Cloud</SelectGroupLabel>
-              {CLOUD_PROVIDERS.map(key => (
-                <SelectItem key={key} value={key} className="prov-select-item">
-                  <span className="prov-select-name">{providers[key].name}</span>
-                  <SelectItemIndicator>
-                    <Check aria-hidden="true" />
-                  </SelectItemIndicator>
-                </SelectItem>
-              ))}
-            </SelectGroup>
+            {PROVIDERS.map(key => (
+              <SelectItem key={key} value={key} className="prov-select-item">
+                <span className="prov-select-name">{providers[key].name}</span>
+                <SelectItemIndicator>
+                  <Check aria-hidden="true" />
+                </SelectItemIndicator>
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -258,67 +232,56 @@ export function ProviderSettings({
         </div>
       </div>
 
-      {local ? (
-        <div className="prov-privacy">
-          <p>
-            <strong>Local model — stays on your Mac.</strong> No account or key needed; photos and
-            prompts go only to <code>{endpoint}</code>.
-          </p>
-        </div>
-      ) : (
-        <div className="prov-privacy">
-          <p>
-            <strong>External provider.</strong> Only the downscaled preview and prompt are sent
-            directly to {info.name} when you ask.{' '}
-            {desktop
-              ? 'Your API key is stored in the macOS Keychain, never in this app.'
-              : 'API key storage is available in the desktop app.'}
-          </p>
-        </div>
-      )}
+      <div className="prov-privacy">
+        <p>
+          <strong>External provider.</strong> Only the downscaled preview and prompt are sent
+          directly to {info.name} when you ask.{' '}
+          {desktop
+            ? 'Your API key is stored in the macOS Keychain, never in this app.'
+            : 'API key storage is available in the desktop app.'}
+        </p>
+      </div>
 
-      {!local && (
-        <form key={current} className="prov-key" onSubmit={event => { void saveKey(event) }} noValidate>
-          <div className="prov-field">
-            <label className="prov-label" htmlFor={keyId}>
-              API key
-            </label>
-            <Input
-              id={keyId}
-              ref={keyRef}
-              className="ui-input"
-              type="password"
-              name="provider-api-key"
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-describedby={statusId}
-              placeholder={keyState === 'saved' ? 'Enter a new key to replace' : `Paste ${info.name} API key`}
-              disabled={locked || !desktop}
-            />
-          </div>
-          <div className="prov-actions">
-            <Button
-              type="submit"
-              variant="primary"
-              className="prov-btn-primary"
-              disabled={locked || !desktop}
-            >
-              {busy === 'save' ? 'Saving…' : 'Save key'}
-            </Button>
-            <Button
-              type="button"
-              className="prov-btn"
-              disabled={forgetDisabled}
-              aria-label={`Forget saved API key for ${info.name}`}
-              onClick={() => { void forgetKey() }}
-            >
-              {busy === 'forget' ? 'Removing…' : 'Forget'}
-            </Button>
-          </div>
-        </form>
-      )}
+      <form key={current} className="prov-key" onSubmit={event => { void saveKey(event) }} noValidate>
+        <div className="prov-field">
+          <label className="prov-label" htmlFor={keyId}>
+            API key
+          </label>
+          <Input
+            id={keyId}
+            ref={keyRef}
+            className="ui-input"
+            type="password"
+            name="provider-api-key"
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby={statusId}
+            placeholder={keyState === 'saved' ? 'Enter a new key to replace' : `Paste ${info.name} API key`}
+            disabled={locked || !desktop}
+          />
+        </div>
+        <div className="prov-actions">
+          <Button
+            type="submit"
+            variant="primary"
+            className="prov-btn-primary"
+            disabled={locked || !desktop}
+          >
+            {busy === 'save' ? 'Saving…' : 'Save key'}
+          </Button>
+          <Button
+            type="button"
+            className="prov-btn"
+            disabled={forgetDisabled}
+            aria-label={`Forget saved API key for ${info.name}`}
+            onClick={() => { void forgetKey() }}
+          >
+            {busy === 'forget' ? 'Removing…' : 'Forget'}
+          </Button>
+        </div>
+      </form>
 
       <p
         id={statusId}
