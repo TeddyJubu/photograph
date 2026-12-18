@@ -320,6 +320,46 @@ test('mask packing follows legacy types, dead masks, geometry and adjustment sca
   closeArray(slice4(noRaster.MA, 2), [4, 2, 0, 0.5])
 })
 
+test('adjustment layers map to type 6 and groupInvert packs into MC z', () => {
+  const img = source(160, 100)
+  const p = newRecipe()
+  p.masks = [
+    newMask('layer', {
+      groupInvert: true, opacity: 80, adj: { ...newAdj(), exposure: 0.4, blur: 25 },
+    }),
+    newMask('brush', { op: 'add', raster: new Uint8Array([1]) }),
+    newMask('radial', { op: 'sub' }),
+    newMask('layer', { groupInvert: false }),
+  ]
+  const u = buildUniforms(img, p, { scale: 1, sel: 0 })
+  expect(u.nm).toBe(4)
+  expect(u.sel).toBe(0)
+  closeArray(slice4(u.MA, 0), [6, 0, 0, 0.8])
+  closeArray(slice4(u.MA, 1), [1, 1, 0, 1])
+  closeArray(slice4(u.MA, 2), [3, 2, 0, 1])
+  closeArray(slice4(u.MA, 3), [6, 3, 0, 1])
+  closeArray(slice4(u.MB, 0), [0, 0, 0, 0])
+  closeArray(slice4(u.MC, 0), [0, 0, 1, 0])
+  closeArray(slice4(u.MC, 1), [0, 0, 0, 1])
+  closeArray(slice4(u.MC, 2), [0, 0.55, 0, 2])
+  closeArray(slice4(u.MC, 3), [0, 0, 0, 0])
+  closeArray(u.M1.slice(0, 4), [0.4, 0, 0, 0])
+  expect(u.M3[0 * 4 + 2]).toBeCloseTo(0.25)
+  expect(u.sharpOn).toBe(false)
+  expect(u.hasTrans).toBe(false)
+
+  const noRaster = buildUniforms(img, p, { scale: 1, noRaster: true })
+  closeArray(slice4(noRaster.MA, 0), [6, 0, 0, 0.8])
+  closeArray(slice4(noRaster.MA, 1), [0, 1, 0, 0])
+  closeArray(slice4(noRaster.MA, 2), [3, 2, 0, 1])
+
+  const linearGroup = newRecipe()
+  linearGroup.masks = [newMask('linear', { groupInvert: true }), newMask('radial', { op: 'int' })]
+  const ul = buildUniforms(img, linearGroup, { scale: 1 })
+  closeArray(slice4(ul.MC, 0), [0, 0, 1, 0])
+  expect(ul.sharpOn).toBe(false)
+})
+
 test('masks truncate at MAX_MASKS', () => {
   const img = source(160, 100)
   const p = newRecipe()

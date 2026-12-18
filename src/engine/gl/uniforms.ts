@@ -155,7 +155,7 @@ export function buildUniforms(img: Omit<Source, 'bitmap'>, P: Recipe, o: RenderO
   for (let i = 0; i < n; i++) {
     const m = P.masks[i], k = i * 4
     const raster = m.type === 'brush' || m.type === 'sky' || m.type === 'subject'
-    const ty = raster ? 1 : m.type === 'linear' ? 2 : m.type === 'radial' ? 3 : m.type === 'lum' ? 4 : 5
+    const ty = raster ? 1 : m.type === 'linear' ? 2 : m.type === 'radial' ? 3 : m.type === 'lum' ? 4 : m.type === 'layer' ? 6 : 5
     const dead = !m.on || (raster && (!m.raster || o.noRaster))
     u.MA.set([dead ? 0 : ty, i, m.invert ? 1 : 0, m.opacity / 100], k)
     if (dead) { u.MA[k + 2] = 0; u.MA[k + 3] = 0 }
@@ -179,6 +179,7 @@ export function buildUniforms(img: Omit<Source, 'bitmap'>, P: Recipe, o: RenderO
     u.M2.set([A.temp / 100, A.tint / 100, A.saturation / 100, A.clarity / 100 * 0.8], k)
     u.M3.set([A.dehaze / 100, A.sharpen / 100 * 1.5, Math.max(0, A.blur || 0) / 100, (A.texture || 0) / 100], k)
     u.M4.set([(A.whites || 0) / 100, (A.blacks || 0) / 100, (A.hue || 0) / 100, Math.max(0, A.noise || 0) / 100], k)
+    u.MC[k + 2] = m.groupInvert ? 1 : 0
     u.MC[k + 3] = i > 0 && m.op ? (ops[m.op] ?? 0) : 0
   }
 

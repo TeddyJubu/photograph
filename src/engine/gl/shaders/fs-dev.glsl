@@ -33,6 +33,7 @@ float maskW(int i,vec2 s,vec3 lab,float lg){
   else if(ty==3){ vec2 q=p-b.xy*asp; float cs=cos(c.x),sn=sin(c.x); q=vec2(cs*q.x+sn*q.y,-sn*q.x+cs*q.y)/max(b.zw,vec2(1e-4)); w=1.-smoothstep(1.-clamp(c.y,0.01,1.),1.,length(q)); }
   else if(ty==4){ w=smoothstep(b.x-b.z-1e-4,b.x,lg)*(1.-smoothstep(b.y,b.y+b.z+1e-4,lg)); }
   else if(ty==5){ float d=length((lab-b.xyz)*vec3(.6,1.,1.)); w=1.-smoothstep(c.x*.55,c.x,d); }
+  else if(ty==6){ w=1.; }
   if(a.z>.5) w=1.-w;
   return w*a.w;
 }
@@ -50,10 +51,10 @@ void main(){
     // the group's combined weight carries the first mask's adjustments
     float gw=0.; int head=-1; bool hasSel=false;
     for(int i=0;i<10;i++){ if(i>=uNM)break; float w=maskW(i,s,labm,lg); int op=int(uMC[i].w+.5);
-      if(op==0||head<0){ if(head>=0){ l1+=gw*uM1[head]; l2+=gw*uM2[head]; l3+=gw*uM3[head]; l4+=gw*uM4[head]; if(hasSel)selW=gw; } head=i; gw=w; hasSel=false; }
-      else if(op==1) gw=max(gw,w); else if(op==2) gw*=1.-w; else gw*=w;
+      if(op==0||head<0){ if(head>=0){ if(uMA[head].x<0.5) gw=0.; else if(uMC[head].z>0.5) gw=1.-gw; l1+=gw*uM1[head]; l2+=gw*uM2[head]; l3+=gw*uM3[head]; l4+=gw*uM4[head]; if(hasSel)selW=gw; } head=i; gw=w; hasSel=false; }
+      else if(uMA[i].x>=0.5){ if(op==1) gw=max(gw,w); else if(op==2) gw*=1.-w; else gw*=w; }
       if(i==uSel)hasSel=true; }
-    if(head>=0){ l1+=gw*uM1[head]; l2+=gw*uM2[head]; l3+=gw*uM3[head]; l4+=gw*uM4[head]; if(hasSel)selW=gw; }
+    if(head>=0){ if(uMA[head].x<0.5) gw=0.; else if(uMC[head].z>0.5) gw=1.-gw; l1+=gw*uM1[head]; l2+=gw*uM2[head]; l3+=gw*uM3[head]; l4+=gw*uM4[head]; if(hasSel)selW=gw; }
   }
   if(l4.w>0.){ float ed=abs(log2(luma(c)+.0025)-log2(luma(bf)+.0025)); c=mix(c,bf,clamp(l4.w,0.,1.)*.8*(1.-smoothstep(.04,.22,ed))); }   // local noise reduction
   float lb=clamp(l3.z,0.,1.);                         // lens blur painted in by a mask: fall back through the blur pyramid

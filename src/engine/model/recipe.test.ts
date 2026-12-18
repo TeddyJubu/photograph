@@ -60,3 +60,21 @@ test('newAdj and newMask match the legacy mask defaults', () => {
   expect(brush.opacity).toBe(40)
   expect(brush.on).toBe(true)
 })
+
+test('newMask supports adjustment layers and optional group invert', () => {
+  const layer = newMask('layer')
+  expect(layer).toEqual({
+    type: 'layer', name: 'Adjustment layer', on: true, invert: false, opacity: 100, adj: newAdj(),
+  })
+  expect('groupInvert' in layer).toBe(false)
+  expect('p0' in layer).toBe(false)
+  expect('c' in layer).toBe(false)
+  expect('lab' in layer).toBe(false)
+
+  const inverted = newMask('layer', { groupInvert: true })
+  expect(inverted.groupInvert).toBe(true)
+
+  for (const type of ['brush', 'linear', 'radial', 'sky', 'subject', 'lum', 'color'] as const) {
+    expect('groupInvert' in newMask(type)).toBe(false)
+  }
+})

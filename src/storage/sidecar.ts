@@ -36,7 +36,7 @@ const MASK_ADJ: readonly (keyof MaskAdj)[] = [
   'temp', 'tint', 'hue', 'saturation', 'texture', 'clarity', 'dehaze',
   'sharpen', 'noise', 'blur',
 ]
-const MASK_TYPES = new Set<string>(['brush', 'linear', 'radial', 'sky', 'subject', 'lum', 'color'])
+const MASK_TYPES = new Set<string>(['brush', 'linear', 'radial', 'sky', 'subject', 'lum', 'color', 'layer'])
 const MASK_OPS: readonly MaskOp[] = ['add', 'sub', 'int']
 const ASPECTS: readonly Aspect[] = ['orig', 'free', '1:1', '4:5', '5:4', '3:2', '2:3', '16:9', '9:16']
 const LABELS = ['', 'red', 'amber', 'green', 'blue', 'purple']
@@ -114,6 +114,7 @@ function sanitizeMask(s: unknown): Mask | null {
   m.invert = !!s.invert
   m.opacity = num(s.opacity, 0, 100, 100)
   if (s.touch) m.touch = true
+  if (s.groupInvert) m.groupInvert = true
   if (typeof s.op === 'string' && (MASK_OPS as readonly string[]).includes(s.op)) m.op = s.op as MaskOp
 
   if (m.type === 'linear') {

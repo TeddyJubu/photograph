@@ -24,7 +24,7 @@ test('a square crop and instant frame persist across mode changes and reset is u
   const aspect = () => canvas.evaluate((c: HTMLCanvasElement) => c.width / c.height)
   const original = await aspect()
   await page.getByRole('tab', { name: /Crop/ }).click()
-  await button(page, 'Square').click()
+  await button(page, 'Square 1:1').click()
   await expect.poll(aspect).toBe(1)
   await page.getByRole('tab', { name: /Finish/ }).click()
   await button(page, 'Frame: Instant').click()

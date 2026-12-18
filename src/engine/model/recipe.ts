@@ -2,7 +2,7 @@ export type Curve = [number, number][]
 export type HslBand = [number, number, number]
 export type GradeZone = [number, number, number]
 export type Aspect = 'orig' | 'free' | '1:1' | '4:5' | '5:4' | '3:2' | '2:3' | '16:9' | '9:16'
-export type MaskType = 'brush' | 'linear' | 'radial' | 'sky' | 'subject' | 'lum' | 'color'
+export type MaskType = 'brush' | 'linear' | 'radial' | 'sky' | 'subject' | 'lum' | 'color' | 'layer'
 export type MaskOp = 'add' | 'sub' | 'int'
 
 export type MaskAdj = {
@@ -30,6 +30,7 @@ export type Mask = {
   name?: string
   on: boolean
   invert: boolean
+  groupInvert?: boolean
   opacity: number
   adj: MaskAdj
   touch?: boolean
@@ -146,6 +147,7 @@ export function newAdj(): MaskAdj {
 const MASK_NAMES: Record<MaskType, string> = {
   brush: 'Brush', linear: 'Linear gradient', radial: 'Radial gradient',
   sky: 'Sky', subject: 'Subject', lum: 'Luminance range', color: 'Color range',
+  layer: 'Adjustment layer',
 }
 
 // Legacy index.html:2720-2731. Kept deterministic: callers may pass an id in extra.

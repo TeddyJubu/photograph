@@ -5,6 +5,7 @@ import {
   LockKeyhole, RefreshCw, Star,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { parseLayerGroups } from '../../engine/model/layers'
 import { extensions, type Photo } from '../../photos'
 import { reopen } from '../../storage/edits'
 import { listEntries, type Entry } from '../../storage/library'
@@ -428,11 +429,12 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
               <ul className="recent-list" aria-label="Recent edits">
                 {entries.map(entry => {
                   const preview = thumbs[entry.id] ?? safePreviewUrl(entry.url)
+                  const layerCount = parseLayerGroups(entry.recipe.masks).length
                   return (
                     <li key={entry.id}>
                       <button type="button" className="recent-card" data-rating={entry.rating}
                         data-flag={entry.flag} title={`Reopen ${entry.name}`}
-                        aria-label={`Reopen ${entry.name}, ${entry.rating ? `rated ${entry.rating} out of 5` : 'unrated'}${entry.flag === 1 ? ', picked' : entry.flag === -1 ? ', rejected' : ''}`}
+                        aria-label={`Reopen ${entry.name}, ${entry.rating ? `rated ${entry.rating} out of 5` : 'unrated'}${entry.flag === 1 ? ', picked' : entry.flag === -1 ? ', rejected' : ''}${entry.vcOf ? ', virtual copy' : ''}${layerCount ? `, ${layerCount} ${layerCount === 1 ? 'layer' : 'layers'}` : ''}`}
                         onClick={() => void openEntry(entry)}>
                         <span className="sr-only">Reopen </span>
                         <span className="recent-thumb">
@@ -449,11 +451,19 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
                               <Flag aria-hidden="true" /> Reject
                             </span>
                           )}
+                          {entry.vcOf && (
+                            <span className="copy-badge" role="img" aria-label="Virtual copy" title="Virtual copy">Copy</span>
+                          )}
                         </span>
                         <span className="recent-meta">
                           <span className="recent-name">{entry.name}</span>
                           <span className="recent-badges">
                             <Stars rating={entry.rating} />
+                            {layerCount > 0 && (
+                              <span className="layer-badge" aria-hidden="true">
+                                {layerCount} {layerCount === 1 ? 'layer' : 'layers'}
+                              </span>
+                            )}
                           </span>
                         </span>
                       </button>

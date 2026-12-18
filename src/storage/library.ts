@@ -1,3 +1,4 @@
+import { trimHistory, type HistoryStep } from '../engine/model/history'
 import type { Recipe } from '../engine/model/recipe'
 import { sanitizeRecipe } from './sidecar'
 
@@ -18,6 +19,7 @@ import { sanitizeRecipe } from './sidecar'
  */
 
 export type Snapshot = { name: string; P: Recipe }
+export type { HistoryStep }
 export type FolderSource = { root: string; path: string }
 
 export type Entry = {
@@ -33,6 +35,8 @@ export type Entry = {
   label: string
   vcOf?: string
   snaps?: Snapshot[]
+  history?: HistoryStep[]
+  historyCursor?: number
   fsrc?: FolderSource
   albums?: string[]
 }
@@ -97,12 +101,17 @@ const MAX_SNAPSHOTS = 20
 const MAX_ALBUMS = 20
 
 // Legacy ids (photo ids, folder root ids, virtual-copy targets) are opaque
-// keys, never filesystem paths.
+// keys, never filesystem paths. App-generated keys embed a location behind an
+// opaque `path:` / `sample:` / `folder:` scheme (photoKey and linked-folder
+// ids), so separators are legal there: dropping them would unlink virtual
+// copies from their master. Bare separators stay rejected.
 function cleanIdRef(value: unknown): string | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined
   const id = String(value).trim()
   if (!id || id.length > 200 || id === '.' || id === '..') return undefined
-  if (/[\0-\x1f\x7f/\\]/.test(id)) return undefined
+  if (/[\0-\x1f\x7f]/.test(id)) return undefined
+  if (/^(path|sample|folder):/.test(id)) return id
+  if (/[\\/]/.test(id)) return undefined
   return id
 }
 
@@ -150,6 +159,18 @@ function cleanAlbums(value: unknown): string[] | undefined {
   return out.length ? out : undefined
 }
 
+export function cleanHistory(value: unknown): HistoryStep[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: HistoryStep[] = []
+  for (const item of trimHistory(value)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const step = item as RawRecord
+    const label = String(step.label ?? 'Edit').trim().slice(0, 80) || 'Edit'
+    out.push({ label, P: sanitize(step.P ?? step.recipe) })
+  }
+  return out.length ? out : undefined
+}
+
 function withAssociations(out: Entry, raw: RawRecord): Entry {
   const vcOf = cleanIdRef(raw.vcOf)
   if (vcOf && vcOf !== out.id) out.vcOf = vcOf
@@ -159,6 +180,11 @@ function withAssociations(out: Entry, raw: RawRecord): Entry {
   if (snaps) out.snaps = snaps
   const albums = cleanAlbums(raw.albums)
   if (albums) out.albums = albums
+  const history = cleanHistory(raw.history)
+  if (history) {
+    out.history = history
+    out.historyCursor = clampInt(raw.historyCursor ?? history.length - 1, 0, history.length - 1)
+  }
   return out
 }
 
@@ -440,6 +466,61 @@ export async function saveEntry(entry: Entry, original?: Blob): Promise<void> {
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error || new Error('Library write aborted'))
   })
+}
+
+/**
+ * Deletes one library entry. A master's original blob is kept while any
+ * virtual copy still references it through `vcOf`.
+ */
+export async function deleteEntry(id: string): Promise<void> {
+  await ensure()
+  const db = current
+  if (!db) {
+    memPhotos.delete(id)
+    const referenced = [...memPhotos.values()].some(entry => entry.vcOf === id)
+    if (!referenced) memBlobs.delete(id)
+    return
+  }
+  await new Promise<void>((resolve, reject) => {
+    let tx: IDBTransaction
+    try {
+      tx = db.transaction([PHOTOS, BLOBS], 'readwrite')
+    } catch (error) {
+      reject(error)
+      return
+    }
+    const photos = tx.objectStore(PHOTOS), blobs = tx.objectStore(BLOBS)
+    photos.delete(id)
+    const all = photos.getAll()
+    all.onsuccess = () => {
+      const rows = Array.isArray(all.result) ? all.result as unknown[] : []
+      const referenced = rows.some(row =>
+        !!row && typeof row === 'object' && (row as RawRecord).vcOf === id,
+      )
+      if (!referenced) blobs.delete(id)
+    }
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error || new Error('Library delete aborted'))
+  })
+}
+
+/** Lists a master and all of its virtual copies: master first, then oldest copy first. */
+export async function listVersions(masterId: string): Promise<Entry[]> {
+  const entries = (await listEntries()).filter(entry => entry.id === masterId || entry.vcOf === masterId)
+  return entries.sort((a, b) => {
+    if (a.id === masterId) return b.id === masterId ? 0 : -1
+    if (b.id === masterId) return 1
+    return a.updated - b.updated
+  })
+}
+
+/** True when this exact id owns an original blob (without following `vcOf`). */
+export async function hasStoredOriginal(id: string): Promise<boolean> {
+  await ensure()
+  if (!current) return memBlobs.has(id)
+  const stored = await read(current.transaction(BLOBS).objectStore(BLOBS).get(id))
+  return stored !== undefined
 }
 
 function legacyLink(raw: unknown): { origin: (typeof LEGACY_DBS)[number]; key: string } | undefined {

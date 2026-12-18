@@ -1,5 +1,5 @@
 .editing { flex: 1; min-height: 0; }
-.editbar { border-block: 1px solid var(--wash); justify-content: flex-start; }
+.editbar { border-block: 1px solid var(--wash); justify-content: flex-start; min-width: 0; max-width: 100%; }
 .editbar .primary { background: var(--ink); color: var(--paper); padding-inline: 16px; }
 .editbar .primary:hover { background: var(--accent); color: var(--paper); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; flex: 1; min-height: 0; }
@@ -14,7 +14,7 @@
   scroll-padding-top: 56px;
 }
 .inspector-note { padding: 14px 16px; }
-.bench .mat { min-height: 0; overflow: auto; }
+.bench .mat { position: relative; min-height: 0; overflow: auto; }
 .bench canvas { max-width: calc(100% - 36px); max-height: calc(100% - 36px); touch-action: none; }
 .bench canvas:not([data-tool="view"]) { cursor: crosshair; }
 .bench .actual canvas { position: static; max-width: none; max-height: none; }
@@ -26,6 +26,33 @@
   width: calc(100% - 32px);
   accent-color: var(--accent);
   cursor: ew-resize;
+}
+.vc-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.layer-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .notices {
   position: absolute;
@@ -50,6 +77,31 @@
 }
 .notice:empty { display: none; }
 .notice button { pointer-events: auto; color: var(--paper); text-decoration: underline; }
+
+/* On-canvas layer overlay: only the knobs receive pointer events. */
+.canvas-overlay { position: absolute; z-index: 1; overflow: visible; pointer-events: none; }
+.canvas-overlay .ov-set { pointer-events: none; }
+.ov-line { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 6 5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .65)); }
+.ov-fade { stroke: #fff; stroke-width: 1.25; opacity: .85; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .65)); }
+.ov-dash { fill: none; stroke: #fff; stroke-width: 1.25; stroke-dasharray: 5 5; opacity: .85; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .65)); }
+.ov-handle { pointer-events: all; cursor: grab; touch-action: none; }
+.ov-handle:active { cursor: grabbing; }
+.ov-pin { fill: var(--accent); stroke: #fff; stroke-width: 1.75; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.ov-knob { fill: #fff; stroke: var(--accent); stroke-width: 2; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.ov-pin:hover, .ov-knob:hover { filter: drop-shadow(0 0 4px rgba(255, 255, 255, .85)); }
+.ov-ring, .ov-ring-dash, .ov-erase { fill: none; stroke-width: 1.5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .7)); }
+.ov-ring { stroke: #fff; }
+.ov-ring-dash { stroke: #fff; stroke-dasharray: 4 4; opacity: .7; }
+.ov-erase { stroke: #ff5548; stroke-dasharray: 6 4; }
+.ov-spot, .ov-spot-src { fill: rgba(255, 255, 255, .06); stroke: #fff; stroke-width: 1.25; stroke-dasharray: 4 4; opacity: .75;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, .6)); }
+.ov-spot-src { opacity: .5; }
+.ov-spot-line { stroke: #fff; stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; }
+.overlay-pill { position: absolute; top: 10px; right: 12px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+  max-width: calc(100% - 24px); pointer-events: none; }
+.overlay-pill span { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 84%, transparent); color: var(--paper); font-size: 11px; font-weight: 600;
+  letter-spacing: .01em; white-space: nowrap; box-shadow: 0 2px 8px #0004; }
 @media (max-width: 860px) {
   .workspace { grid-template-columns: minmax(0, 1fr) 286px; }
   .editbar { gap: 2px; padding-inline: 6px; font-size: 12px; }
@@ -62,7 +114,9 @@
   .bench .filmstrip { max-height: calc(100% - 164px); overflow-y: auto; overscroll-behavior: contain; }
   .editbar {
     flex-wrap: nowrap;
-    overflow: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-width: 0;
     min-height: 48px;
     padding-inline: 6px;
     scrollbar-width: none;

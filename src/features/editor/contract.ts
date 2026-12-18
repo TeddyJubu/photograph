@@ -1,9 +1,12 @@
 import type { Recipe } from '../../engine/model/recipe'
-import type { OpenPhoto } from '../../engine/open'
+import type { MaskOverlayMode, OpenPhoto } from '../../engine/open'
 import type { ReplayStep } from '../../engine/replay'
-import type { Snapshot } from '../../storage/library'
+import type { Entry, Snapshot } from '../../storage/library'
 
 export type Tool = 'view' | 'brush' | 'heal' | 'clone' | 'object' | 'eyedropper'
+export type ProTab = 'masks' | 'colour' | 'curve' | 'history'
+export type BrushCursor = { size: number; feather: number; erase: boolean }
+
 type Controls = {
   image: OpenPhoto
   recipe: Recipe
@@ -15,11 +18,42 @@ export type InspectorProps = Controls & {
   setIntensity: (value: number, preview?: boolean) => void
   enhanced: boolean
 }
+export type LayerViewState = {
+  selectedMask: number
+  setSelectedMask: (index: number) => void
+  overlayMode: MaskOverlayMode
+  setOverlayMode: (mode: MaskOverlayMode) => void
+  layersBypassed: boolean
+  setLayersBypassed: (bypassed: boolean) => void
+  soloLayer: boolean
+  setSoloLayer: (solo: boolean) => void
+}
+export type HistoryState = {
+  steps: ReplayStep[]
+  cursor: number
+  onJump: (index: number) => void
+}
+export type SnapshotState = {
+  snaps: Snapshot[]
+  setSnaps: (snaps: Snapshot[]) => void
+}
+export type VersionControls = {
+  items: Entry[]
+  currentId: string
+  onCreate: () => void | Promise<void>
+  onSwitch: (entry: Entry) => void | Promise<void>
+  onDelete: (id: string) => void | Promise<void>
+}
 export type ProProps = Controls & {
+  photoName: string
   tool: Tool
   setTool: (tool: Tool) => void
   point: { u: number; v: number; seq: number } | null
-  steps: ReplayStep[]
-  snaps: Snapshot[]
-  setSnaps: (snaps: Snapshot[]) => void
+  tab: ProTab
+  setTab: (tab: ProTab) => void
+  layers: LayerViewState
+  onBrushChange?: (cursor: BrushCursor) => void
+  history: HistoryState
+  snapshots: SnapshotState
+  versions: VersionControls
 }

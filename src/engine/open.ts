@@ -87,16 +87,87 @@ export async function openPhoto(photo: Photo, signal: AbortSignal, full = false)
   }
 }
 
-export async function preview(photo: OpenPhoto, recipe: Recipe, long = 1440) {
+export type MaskOverlayMode = 'off' | 'ruby' | 'bw' | 'outline'
+
+export type PreviewOptions = {
+  selectedMask?: number | null
+  overlay?: MaskOverlayMode
+  overlayColor?: readonly [number, number, number]
+}
+
+const RUBY_OVERLAY: readonly [number, number, number] = [237, 41, 33]
+
+function clampByte(value: number): number {
+  return value < 0 ? 0 : value > 255 ? 255 : Math.round(value)
+}
+
+function applyMaskOverlay(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  mode: MaskOverlayMode,
+  color: readonly [number, number, number],
+) {
+  if (mode === 'off') return
+  if (mode === 'bw') {
+    for (let i = 0; i < pixels.length; i += 4) {
+      const a = pixels[i + 3]
+      pixels[i] = a
+      pixels[i + 1] = a
+      pixels[i + 2] = a
+    }
+    return
+  }
+  if (mode === 'ruby') {
+    const [r, g, b] = color
+    for (let i = 0; i < pixels.length; i += 4) {
+      const factor = (pixels[i + 3] / 255) * 0.55
+      pixels[i] = clampByte(pixels[i] + (r - pixels[i]) * factor)
+      pixels[i + 1] = clampByte(pixels[i + 1] + (g - pixels[i + 1]) * factor)
+      pixels[i + 2] = clampByte(pixels[i + 2] + (b - pixels[i + 2]) * factor)
+    }
+    return
+  }
+  const stride = width * 4
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      const a = pixels[i + 3]
+      const ax = x + 1 < width ? pixels[i + 7] : a
+      const ay = y + 1 < height ? pixels[i + stride + 3] : a
+      const edge = Math.abs(ax - a) + Math.abs(ay - a) > 24
+      if (edge) {
+        pixels[i] = 255
+        pixels[i + 1] = 255
+        pixels[i + 2] = 255
+      } else {
+        const dim = 1 - (1 - a / 255) * 0.45
+        pixels[i] = clampByte(pixels[i] * dim)
+        pixels[i + 1] = clampByte(pixels[i + 1] * dim)
+        pixels[i + 2] = clampByte(pixels[i + 2] * dim)
+      }
+    }
+  }
+}
+
+export async function preview(photo: OpenPhoto, recipe: Recipe, long = 1440, options?: PreviewOptions) {
   const { session, source, cpu } = photo
   const [ow, oh] = outSize(source, recipe.geo)
   const scale = Math.min(1, long / Math.max(ow, oh))
   const w = Math.max(1, Math.round(ow * scale)), h = Math.max(1, Math.round(oh * scale))
   Object.assign(session.recipe, cloneRecipe(recipe))
+  const selectedMask = options?.selectedMask ?? -1
+  const overlay = options?.overlay ?? 'off'
+  const showOverlay = !cpu && selectedMask >= 0 && overlay !== 'off'
   let canvas: HTMLCanvasElement
   if (cpu) canvas = session.render2D(w, h).after
   else {
-    const pixels = session.renderGL(w, h, { scale, sel: -1, seed: 0 })
+    const pixels = session.renderGL(w, h, {
+      scale,
+      sel: showOverlay ? selectedMask : -1,
+      seed: 0,
+    })
+    if (showOverlay) applyMaskOverlay(pixels, w, h, overlay, options?.overlayColor ?? RUBY_OVERLAY)
     for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255
     canvas = document.createElement('canvas')
     canvas.width = w; canvas.height = h

@@ -2,9 +2,10 @@
 // One EngineSession owns every frame; no app UI or global editor state is touched.
 import { EngineSession, type Source } from './gl/engine'
 import { outSize } from './math/geometry'
+import type { HistoryStep } from './model/history'
 import { newRecipe, type Geometry, type MaskAdj, type Recipe, type Spot } from './model/recipe'
 
-export type ReplayStep = { label: string; P: Recipe }
+export type ReplayStep = HistoryStep
 export type ReplayOptions = {
   signal?: AbortSignal
   onProgress?: (fraction: number) => void

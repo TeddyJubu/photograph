@@ -1,27 +1,34 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useShortcutHint } from '@ui-sdk/react/shortcuts'
 import { Toggle } from '@ui-sdk/react/toggle'
-import { Columns2, Contrast, Download, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Columns2, Contrast, Download, Layers, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { fixRecipe } from '../../engine/analysis/enhance'
 import { frameLayout } from '../../engine/frame'
 import { outSize } from '../../engine/math/geometry'
+import { effectiveMasksForView, parseLayerGroups } from '../../engine/model/layers'
 import { newRecipe, type Recipe } from '../../engine/model/recipe'
-import { openPhoto, preview, type OpenPhoto } from '../../engine/open'
+import { openPhoto, preview, type MaskOverlayMode, type OpenPhoto } from '../../engine/open'
 import { lerpP, rawOf } from '../../engine/replay'
 import type { Photo } from '../../photos'
-import { loadEdits, remember, sidecarRecipe, writeSidecar } from '../../storage/edits'
+import {
+  createVirtualCopy, deleteVirtualCopy, loadEdits, photoKey, remember, reopen,
+  sidecarRecipe, versionsFor, writeSidecar,
+} from '../../storage/edits'
+import type { Entry } from '../../storage/library'
 import { Button, Note } from '../../ui'
-import type { ProProps, Tool } from './contract'
+import type { ProProps, ProTab, Tool } from './contract'
+import { CanvasOverlay, type CanvasBox } from './CanvasOverlay'
 import { ExportSheet } from './ExportSheet'
 import { Filmstrip } from './Filmstrip'
-import { commit, historyOf, move, type History } from './history'
+import { commit, historyOf, jump, move, toLocalEdits, type History } from './history'
 import { Inspector } from './Inspector'
 import { ProPanel } from './ProPanel'
 import './viewer.css'
 
 type Batch = { photos: Photo[]; index: number; select: (index: number) => void }
-type Loaded = { photo: Photo; image: OpenPhoto; state: History }
+type PanelState = { pro: boolean; tab: ProTab }
+type Loaded = { photo: Photo; image: OpenPhoto; state: History; panel?: PanelState }
 const Assistant = lazy(async () => ({ default: (await import('../assistant/Assistant')).Assistant }))
 const TOOL_TITLES: Record<Tool, string> = {
   view: '',
@@ -37,10 +44,24 @@ function errText(error: unknown): string {
 
 export function Viewer({ photos }: { photos: Photo[] }) {
   const [index, select] = useState(0)
+  const [items, setItems] = useState(photos)
+  useEffect(() => { setItems(photos) }, [photos])
   const [loaded, setLoaded] = useState<Loaded>()
   const [error, setError] = useState('')
-  const histories = useRef(new Map<Photo, History>())
-  const photo = photos[index]
+  // Histories are keyed by photo id (not Photo identity) so every version of a
+  // photo — master and virtual copies — keeps its own undo stack.
+  const histories = useRef(new Map<string, History>())
+  const versionPanel = useRef<(PanelState & { photoId: string }) | null>(null)
+  const photo = items[index]
+  const replaceActive = useCallback((next: Photo, panel?: PanelState) => {
+    versionPanel.current = panel ? { photoId: photoKey(next), ...panel } : null
+    setItems(prev => {
+      if (index >= prev.length) return prev
+      const out = prev.slice()
+      out[index] = next
+      return out
+    })
+  }, [index])
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -51,8 +72,11 @@ export function Viewer({ photos }: { photos: Photo[] }) {
       signal.throwIfAborted()
       image = await openPhoto(photo, signal)
       if (signal.aborted) return image.close()
-      const state = histories.current.get(photo) ?? historyOf(await loadEdits(photo))
-      if (!signal.aborted) setLoaded({ photo, image, state })
+      const state = histories.current.get(photoKey(photo)) ?? historyOf(await loadEdits(photo))
+      const pending = versionPanel.current
+      versionPanel.current = null
+      const panel = pending?.photoId === photoKey(photo) ? pending : undefined
+      if (!signal.aborted) setLoaded({ photo, image, state, panel })
     }).catch(reason => {
       if (signal.aborted) return
       image?.close()
@@ -66,11 +90,13 @@ export function Viewer({ photos }: { photos: Photo[] }) {
     <main className="opening">
       <p role={error ? 'alert' : 'status'}>{error || `Opening ${photo.name}…`}</p>
       {index > 0 && <Button onClick={() => select(index - 1)}>Previous photo</Button>}
-      {index + 1 < photos.length && <Button onClick={() => select(index + 1)}>Next photo</Button>}
+      {index + 1 < items.length && <Button onClick={() => select(index + 1)}>Next photo</Button>}
     </main>
   )
-  return <Editor key={index} {...loaded} photos={photos} index={index} select={select}
-    cache={state => histories.current.set(photo, state)} />
+  return <Editor key={photoKey(photo)} photo={loaded.photo} image={loaded.image} state={loaded.state}
+    photos={items} index={index} select={select}
+    initialPro={loaded.panel?.pro} initialProTab={loaded.panel?.tab}
+    cache={state => histories.current.set(photoKey(photo), state)} onOpenVersion={replaceActive} />
 }
 
 function thumbnail(canvas: HTMLCanvasElement) {
@@ -83,16 +109,29 @@ function thumbnail(canvas: HTMLCanvasElement) {
   return new Promise<Blob | undefined>(resolve => x.canvas.toBlob(blob => resolve(blob ?? undefined), 'image/jpeg', 0.8))
 }
 
-function Editor({ photo, image, state, cache, photos, index, select }: Loaded & Batch & { cache: (s: History) => void }) {
+function Editor({
+  photo, image, state, cache, photos, index, select, onOpenVersion, initialPro = false, initialProTab = 'masks',
+}: Loaded & Batch & {
+  cache: (s: History) => void
+  onOpenVersion: (photo: Photo, panel?: { pro: boolean; tab: ProTab }) => void
+  initialPro?: boolean
+  initialProTab?: ProTab
+}) {
   const [history, setHistory] = useState(state)
   const currentHistory = useRef(history)
   currentHistory.current = history
   const [draft, setDraft] = useState<Recipe>()
   const [message, notify] = useState('')
-  const [pro, setPro] = useState(false)
+  const [pro, setPro] = useState(initialPro)
+  const [proTab, setProTab] = useState<ProTab>(initialProTab)
+  const [selectedMask, setSelectedMask] = useState(-1)
+  const [overlayMode, setOverlayMode] = useState<MaskOverlayMode>('off')
+  const [layersBypassed, setLayersBypassed] = useState(false)
+  const [soloLayer, setSoloLayer] = useState(false)
   const [assist, setAssist] = useState(false)
   const [tool, setTool] = useState<Tool>('view')
   const [point, setPoint] = useState<ProProps['point']>(null)
+  const [brushCursor, setBrushCursor] = useState({ size: 12, feather: 60, erase: false })
   const [dark, setDark] = useState(false)
   const [zoom, setZoom] = useState(false)
   const [compare, setCompare] = useState(false)
@@ -104,7 +143,15 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const [failed, setFailed] = useState('')
   const [saveError, setSaveError] = useState(false)
   const [restored, redraw] = useState(0)
+  const [versionInfo, setVersionInfo] = useState<{ masterId: string; versions: Entry[] }>(
+    () => ({ masterId: photoKey(photo), versions: [] }),
+  )
+  const { masterId, versions } = versionInfo
+  const currentEntryId = photoKey(photo)
+  const [canvasBox, setCanvasBox] = useState<CanvasBox | null>(null)
+  const [pointerUv, setPointerUv] = useState<{ u: number; v: number } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const mat = useRef<HTMLDivElement>(null)
   const lastEdit = useRef<HTMLCanvasElement | null>(null)
   const steering = useRef<{ x: number; y: number; start: Recipe; latest?: Recipe } | null>(null)
   const recipe = draft ?? history.recipe
@@ -114,6 +161,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const undoHint = useShortcutHint('mod+z')
   const redoHint = useShortcutHint('mod+shift+z')
   const exportHint = useShortcutHint('mod+e')
+  const layerCount = parseLayerGroups(recipe.masks).length
 
   useEffect(() => {
     if (!ready || !isTauri()) return
@@ -139,6 +187,15 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     notify(`${delta < 0 ? 'Undo' : 'Redo'}: ${step.label}`)
     save(next)
   }
+  function jumpHistoryTo(stepIndex: number) {
+    const step = history.steps[stepIndex]
+    if (!step || stepIndex === history.cursor) return
+    const next = jump(history, stepIndex)
+    if (next === history) return
+    setBoost(undefined)
+    save(next)
+    notify(`History: ${step.label}`)
+  }
   function enhance() {
     const base = history.recipe
     const { p, caption } = fixRecipe(image.grid, base)
@@ -159,6 +216,17 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     else save(commit(history, next, 'Enhance intensity'))
   }
   function rate(rating: number, flag: number) { save({ ...history, rating, flag }) }
+  function resetCanvasInteraction() {
+    setTool('view')
+    setPoint(null)
+    setDraft(undefined)
+  }
+  function openLayers() {
+    setPro(true)
+    setProTab('masks')
+    setAssist(false)
+    resetCanvasInteraction()
+  }
 
   useEffect(() => {
     if (!message) return
@@ -166,18 +234,136 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     return () => clearTimeout(timeout)
   }, [message])
 
+  // Keep the selected mask index inside the current mask list.
+  useEffect(() => {
+    setSelectedMask(current => current >= recipe.masks.length ? -1 : current)
+  }, [recipe.masks.length])
+
+  useEffect(() => {
+    if (tool !== 'brush') setPointerUv(null)
+  }, [tool])
+
+  // ----- virtual copies: version list, creation, switching, deletion -----
+
+  const refreshVersions = useCallback(async () => {
+    try {
+      const v = await versionsFor(photo)
+      setVersionInfo({ masterId: v.masterId, versions: v.versions })
+    } catch {
+      /* keep the last known version list */
+    }
+  }, [photo])
+
+  useEffect(() => {
+    void refreshVersions()
+    const onStored = () => { void refreshVersions() }
+    window.addEventListener('photograph:stored', onStored)
+    return () => window.removeEventListener('photograph:stored', onStored)
+  }, [refreshVersions])
+
+  async function handleCreateVirtualCopy() {
+    let thumb: Blob | undefined
+    const target = lastEdit.current ?? canvas.current
+    if (target && target.width && target.height) {
+      try { thumb = await thumbnail(target) } catch { thumb = undefined }
+    }
+    try {
+      const { photo: copyPhoto, entry } = await createVirtualCopy(photo, toLocalEdits(history), thumb)
+      notify(`Created virtual copy: ${entry.name}`)
+      await refreshVersions()
+      onOpenVersion(copyPhoto, { pro, tab: proTab })
+    } catch (error) {
+      notify(error instanceof Error && error.message ? error.message : 'Could not create the virtual copy.')
+    }
+  }
+
+  async function handleSwitchVersion(entry: Entry) {
+    try {
+      onOpenVersion(await reopen(entry), { pro, tab: proTab })
+    } catch (error) {
+      notify(error instanceof Error && error.message ? error.message
+        : 'Open the original photo to reconnect these edits.')
+    }
+  }
+
+  async function handleDeleteVirtualCopy(id: string) {
+    try {
+      // Resolve the master before deleting: once the current copy's entry is
+      // gone, versionsFor(photo) can no longer follow its vcOf link back.
+      const master = versions.find(v => v.id === masterId) ?? versions.find(v => !v.vcOf)
+      await deleteVirtualCopy(id)
+      notify('Virtual copy deleted')
+      if (id !== currentEntryId) {
+        await refreshVersions()
+        return
+      }
+      if (master) {
+        try { onOpenVersion(await reopen(master), { pro, tab: proTab }) } catch { /* stay on the current view */ }
+      }
+    } catch (error) {
+      notify(error instanceof Error && error.message ? error.message : 'Could not delete the virtual copy.')
+    }
+  }
+
+  // ----- canvas geometry for the on-canvas overlay -----
+
+  const updateCanvasBox = useCallback(() => {
+    const cv = canvas.current
+    const frame = mat.current
+    if (!cv || !frame) return
+    const c = cv.getBoundingClientRect()
+    const m = frame.getBoundingClientRect()
+    if (!c.width || !c.height) return
+    const next: CanvasBox = {
+      left: Math.round((c.left - m.left + frame.scrollLeft) * 10) / 10,
+      top: Math.round((c.top - m.top + frame.scrollTop) * 10) / 10,
+      width: Math.round(c.width * 10) / 10,
+      height: Math.round(c.height * 10) / 10,
+    }
+    setCanvasBox(prev =>
+      prev && prev.left === next.left && prev.top === next.top
+        && prev.width === next.width && prev.height === next.height ? prev : next)
+  }, [])
+
+  useEffect(() => {
+    const cv = canvas.current
+    const frame = mat.current
+    if (!cv || !frame || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => updateCanvasBox())
+    ro.observe(cv)
+    ro.observe(frame)
+    return () => ro.disconnect()
+  }, [updateCanvasBox, ready, restored, image])
+
+  // Layers bypass / solo change what the preview shows, never the saved recipe.
+  const soloHeadIndex = soloLayer && selectedMask >= 0 ? selectedMask : null
+  const viewRecipe = useMemo(() => (
+    layersBypassed || soloHeadIndex !== null
+      ? { ...recipe, masks: effectiveMasksForView(recipe.masks, {
+          bypassAll: layersBypassed,
+          soloHeadIndex,
+        }) }
+      : recipe
+  ), [recipe, layersBypassed, soloHeadIndex])
+
   useEffect(() => {
     let stale = false
     const id = requestAnimationFrame(() => {
       void (async () => {
-        const p = tool === 'view' ? recipe : { ...recipe, frame: newRecipe().frame, text: [] }
+        const p = tool === 'view' ? viewRecipe : { ...viewRecipe, frame: newRecipe().frame, text: [] }
         const edge = zoom ? Math.max(source.w, source.h) : 1440
         const before = compare || split
           ? await preview(image, { ...rawOf(p), frame: p.frame, text: p.text }, edge) : null
         if (stale) return
-        const after = compare && before ? before : await preview(image, p, edge)
+        const after = compare && before ? before : await preview(image, p, edge, {
+          selectedMask: pro ? selectedMask : -1,
+          overlay: pro && !compare ? overlayMode : 'off',
+        })
         if (stale) return
-        if (!compare && !draft && tool === 'view') lastEdit.current = after
+        // Never bake the rubylith overlay, a bypass or a solo view into the saved thumbnail.
+        if (!compare && !draft && tool === 'view' && overlayMode === 'off' && !layersBypassed && !soloLayer) {
+          lastEdit.current = after
+        }
         const target = canvas.current!
         target.width = after.width; target.height = after.height
         const x = target.getContext('2d')!
@@ -193,10 +379,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
         }
         setReady(true)
         setFailed('')
+        updateCanvasBox()
       })().catch(reason => { if (!stale) setFailed(String(reason)) })
     })
     return () => { stale = true; cancelAnimationFrame(id) }
-  }, [recipe, draft, tool, zoom, compare, split, divider, source, image, restored])
+  }, [recipe, draft, tool, zoom, compare, split, divider, source, image, restored,
+    viewRecipe, overlayMode, layersBypassed, soloLayer, selectedMask, pro, updateCanvasBox])
 
   const retry = useCallback(() => redraw(n => n + 1), [])
   useEffect(() => {
@@ -211,7 +399,9 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     const persist = () => {
       if (saved) return
       saved = true
-      void remember(photo, history, thumbnail(lastEdit.current ?? target)).then(() => setSaveError(false), () => setSaveError(true))
+      // The full history and cursor persist with the edits so undo survives reloads.
+      void remember(photo, toLocalEdits(history), thumbnail(lastEdit.current ?? target))
+        .then(() => setSaveError(false), () => setSaveError(true))
     }
     const timer = setTimeout(persist, 350)
     return () => { clearTimeout(timer); persist() }
@@ -274,6 +464,16 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
       else if (key === ' ' || key === '\\') setCompare(true)
       else if (/^[0-5]$/.test(key)) rate(+key, history.flag)
       else if (key === 'p' || key === 'x') rate(history.rating, key === 'p' ? 1 : -1)
+      else if (key === 'o' && pro && selectedMask >= 0 && recipe.masks[selectedMask]) {
+        if (event.shiftKey) {
+          const order: MaskOverlayMode[] = ['off', 'ruby', 'bw', 'outline']
+          setOverlayMode(order[(order.indexOf(overlayMode) + 1) % order.length])
+        } else setOverlayMode(overlayMode === 'off' ? 'ruby' : 'off')
+      }
+      else if (key === 'l') {
+        if (pro && proTab === 'masks') setPro(false)
+        else openLayers()
+      }
       else return
       event.preventDefault()
     }
@@ -296,6 +496,11 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
     const u = (e.clientX - box.left) / box.width, v = (e.clientY - box.top) / box.height
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) setPoint(prev => ({ u, v, seq: (prev?.seq ?? 0) + 1 }))
   }
+  function trackBrushCursor(e: PointerEvent<HTMLCanvasElement>) {
+    if (!pro) return
+    const box = e.currentTarget.getBoundingClientRect()
+    setPointerUv({ u: (e.clientX - box.left) / Math.max(1, box.width), v: (e.clientY - box.top) / Math.max(1, box.height) })
+  }
   const controls = { image, recipe, change, notify }
   return (
     <main className="viewer editing">
@@ -309,16 +514,20 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
           aria-pressed={compare} title="Hold to compare (Space)">Compare</Button>
         <Toggle pressed={split} onPressedChange={setSplit} aria-label="Split comparison" title="Split comparison"><Columns2 aria-hidden="true" /></Toggle>
         <Toggle className="ml-auto" pressed={assist} onPressedChange={v => {
-          setAssist(v); setPro(false); setTool('view'); setPoint(null); setDraft(undefined)
+          setAssist(v); setPro(false); resetCanvasInteraction()
         }}>Assistant</Toggle>
+        <Toggle pressed={pro && proTab === 'masks'} onPressedChange={() => {
+          if (pro && proTab === 'masks') setPro(false)
+          else openLayers()
+        }} title="Layers (L)"><Layers />Layers{layerCount > 0 && <span className="layer-pill" aria-hidden="true">{layerCount}</span>}</Toggle>
         <Toggle pressed={pro} onPressedChange={v => {
-          setPro(v); setAssist(false); setTool('view'); setPoint(null); setDraft(undefined)
+          setPro(v); setAssist(false); resetCanvasInteraction()
         }}>Pro</Toggle>
         <Button variant="primary" className="editbar-export" onClick={() => setExporting(true)} title={`Export (${exportHint.text})`} aria-keyshortcuts={exportHint.ariaKeyshortcuts}><Download aria-hidden="true" />Export</Button>
       </div>
       <div className="workspace">
         <section className="bench">
-          <div className={`mat ${dark ? 'darkroom' : ''} ${zoom ? 'actual' : ''}`}>
+          <div className={`mat ${dark ? 'darkroom' : ''} ${zoom ? 'actual' : ''}`} ref={mat}>
             <canvas role="img" ref={canvas} aria-label={photo.name} data-tool={tool}
               title={tool !== 'view' ? TOOL_TITLES[tool] : recipe.look !== 'none' ? 'Drag sideways for strength, up or down for mood' : undefined}
               onDoubleClick={() => {
@@ -326,16 +535,18 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
               }}
               onPointerDown={e => {
                 e.currentTarget.setPointerCapture(e.pointerId)
+                if (tool === 'brush') trackBrushCursor(e)
                 if (tool !== 'view') pointAt(e)
                 else if (recipe.look !== 'none') steering.current = { x: e.clientX, y: e.clientY, start: recipe }
               }}
               onPointerMove={e => {
+                if (tool === 'brush') trackBrushCursor(e)
                 if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
                 if (tool === 'brush') pointAt(e)
                 const drag = steering.current
                 if (!drag) return
-                const mat = e.currentTarget.parentElement!
-                const sx = Math.max(220, mat.clientWidth * 0.7), sy = Math.max(200, mat.clientHeight * 0.55)
+                const frame = e.currentTarget.parentElement!
+                const sx = Math.max(220, frame.clientWidth * 0.7), sy = Math.max(200, frame.clientHeight * 0.55)
                 const amount = Math.round(drag.start.lookAmt + (e.clientX - drag.x) / sx * 100)
                 const mood = Math.round(drag.start.lookMood - (e.clientY - drag.y) / sy * 200)
                 drag.latest = { ...drag.start,
@@ -344,6 +555,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
                 }
                 setDraft(drag.latest)
               }}
+              onPointerLeave={() => { if (tool === 'brush') setPointerUv(null) }}
               onLostPointerCapture={() => {
                 const drag = steering.current
                 if (drag?.latest && (drag.latest.lookAmt !== drag.start.lookAmt || drag.latest.lookMood !== drag.start.lookMood)) {
@@ -351,10 +563,14 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
                 } else if (drag) setDraft(undefined)
                 steering.current = null
               }} />
+            <CanvasOverlay image={image} recipe={recipe} tool={tool} selectedMask={selectedMask}
+              brushCursor={brushCursor} overlayMode={overlayMode} layersBypassed={layersBypassed} soloLayer={soloLayer}
+              active={pro} canvasBox={canvasBox} pointerUv={pointerUv} onChangeRecipe={change} />
           </div>
           {split && <input className="split-range" aria-label="Comparison divider" type="range" min={0} max={100} value={divider} onChange={e => setDivider(+e.target.value)} />}
           <div className="tools details">
             <span className="name truncate">{photo.name}</span>
+            {history.vcOf && <span className="vc-badge">Virtual copy</span>}
             <span role="status">{ready ? `${source.origW ?? source.w} × ${source.origH ?? source.h} ${image.label}`.trim() : 'Developing…'}</span>
             {edited && <span className="edited">Edited</span>}
             <Button className="ml-auto" title={zoom ? 'Fit to window (⌘0)' : 'Actual pixels (⌘1)'} onClick={() => setZoom(!zoom)}>{zoom ? 'Fit' : '100%'}</Button>
@@ -374,8 +590,16 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
           {assist ? <Suspense fallback={<div className="inspector-note"><Note>Opening assistant…</Note></div>}>
             <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={change} undo={() => undo(-1)}
               aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} />
-          </Suspense> : pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps}
-            snaps={history.snaps ?? []} setSnaps={snaps => save({ ...history, snaps })} />
+          </Suspense> : pro ? <ProPanel {...controls} photoName={photo.name} tool={tool} setTool={setTool} point={point}
+            tab={proTab} setTab={setProTab}
+            layers={{ selectedMask, setSelectedMask, overlayMode, setOverlayMode, layersBypassed, setLayersBypassed, soloLayer, setSoloLayer }}
+            onBrushChange={setBrushCursor}
+            history={{ steps: history.steps, cursor: history.cursor, onJump: jumpHistoryTo }}
+            snapshots={{ snaps: history.snaps ?? [], setSnaps: snaps => save({ ...history, snaps }) }}
+            versions={{
+              items: versions, currentId: currentEntryId,
+              onCreate: handleCreateVirtualCopy, onSwitch: handleSwitchVersion, onDelete: handleDeleteVirtualCopy,
+            }} />
             : <Inspector {...controls} intensity={boost?.value ?? 100} enhanced={!!boost} setIntensity={setIntensity} />}
         </aside>
       </div>

@@ -1,0 +1,48 @@
+/* ----- history: undone steps, virtual copies, copy & paste ----- */
+
+.pro-panel .pro-list-row[data-undone] {
+  opacity: .48;
+}
+
+.pro-panel .pro-list-row[data-undone]:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.pro-panel .pro-version-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--soft-2);
+  color: var(--muted);
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pro-panel .pro-version-badge.copy {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+}
+
+.pro-panel .pro-copy-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pro-panel .pro-copy-grid .ui-chip {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 10.5px;
+}
+
+.pro-panel .pro-copy-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pro-panel .pro-copy-actions .ui-btn {
+  flex: 1;
+}

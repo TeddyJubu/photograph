@@ -188,6 +188,26 @@ describe('sanitizeRecipe', () => {
     expect(r.masks[6]).toMatchObject({ type: 'color', lab: [1, -0.5, 0.5], tol: 1 })
   })
 
+  test('sanitizes adjustment layer masks and optional groupInvert', () => {
+    const r = sanitizeRecipe({
+      masks: [
+        { type: 'layer', groupInvert: true, name: 'Layer', adj: { exposure: 0.5 } },
+        { type: 'layer', groupInvert: false },
+        { type: 'linear', op: 'add', groupInvert: 1 },
+        { type: 'radial', op: 'sub' },
+      ],
+    })
+    expect(r.masks[0]).toMatchObject({
+      type: 'layer', name: 'Layer', groupInvert: true, on: true, invert: false, opacity: 100,
+    })
+    expect(r.masks[0].adj.exposure).toBe(0.5)
+    expect(r.masks[1]).toMatchObject({ type: 'layer', name: 'Adjustment layer' })
+    expect('groupInvert' in r.masks[1]).toBe(false)
+    expect(r.masks[2]).toMatchObject({ type: 'linear', op: 'add', groupInvert: true })
+    expect('groupInvert' in r.masks[3]).toBe(false)
+    expect(r.masks[3].op).toBe('sub')
+  })
+
   test('preserves typed-array rasters/base and edge settings, drops wrong-sized arrays', () => {
     const ras = raster(3)
     const base = raster(7)
@@ -351,6 +371,38 @@ describe('serializeSidecar / parseSidecar', () => {
     expect(sanitizeRecipe(raw.recipe)).toEqual(parsed.recipe)
     const rewired = { recipe: raw.recipe, rating: 2, flag: 1, label: 'blue' } as unknown as Edits
     expect(parseSidecar(serializeSidecar(rewired))).toEqual(parsed)
+    expect(parseSidecar(serializeSidecar(parsed))).toEqual(parsed)
+  })
+
+  test('roundtrips adjustment layers, components and groupInvert without adding default keys', () => {
+    const recipe = newRecipe()
+    const layer = newMask('layer', { groupInvert: true, opacity: 75 })
+    layer.adj.exposure = 0.35
+    const add = newMask('radial', { op: 'add', name: 'Sky add' })
+    add.adj.temp = 12
+    const sub = newMask('brush', { op: 'sub', raster: raster(31) })
+    const plain = newMask('layer')
+    const linear = newMask('linear', { op: 'add' })
+    recipe.masks = [layer, add, sub, plain, linear]
+
+    const text = serializeSidecar({ recipe, rating: 0, flag: 0, label: '' })
+    const raw = JSON.parse(text)
+    expect(raw.v).toBe(2)
+    expect(raw.recipe.masks[0].type).toBe('layer')
+    expect(raw.recipe.masks[0].groupInvert).toBe(true)
+    expect(raw.recipe.masks[3].groupInvert).toBeUndefined()
+    expect('groupInvert' in raw.recipe.masks[3]).toBe(false)
+    expect('groupInvert' in raw.recipe.masks[4]).toBe(false)
+
+    const parsed = parseSidecar(text)
+    expect(parsed.recipe.masks[0]).toMatchObject({ type: 'layer', groupInvert: true, opacity: 75 })
+    expect(parsed.recipe.masks[0].adj.exposure).toBe(0.35)
+    expect(parsed.recipe.masks[1]).toMatchObject({ type: 'radial', op: 'add', name: 'Sky add' })
+    expect(parsed.recipe.masks[2]).toMatchObject({ type: 'brush', op: 'sub' })
+    expect(Buffer.compare(parsed.recipe.masks[2].raster!, raster(31))).toBe(0)
+    expect('groupInvert' in parsed.recipe.masks[3]).toBe(false)
+    expect('groupInvert' in parsed.recipe.masks[4]).toBe(false)
+    expect(parsed.recipe).toEqual(recipe)
     expect(parseSidecar(serializeSidecar(parsed))).toEqual(parsed)
   })
 
