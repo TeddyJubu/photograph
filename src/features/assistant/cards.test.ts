@@ -11,4 +11,6 @@ test('streaming only exposes complete, validated cards and never evaluates model
     expect(parseCards(JSON.stringify({ ...card, delta }), false)).toEqual([])
   }
   expect(systemPrompt()).toContain('CritiqueCard')
+  expect(systemPrompt()).toContain('photo-editor skill')
+  expect(new TextEncoder().encode(systemPrompt()).length).toBeLessThan(32 * 1024) // MAX_SYSTEM_BYTES in assistant.rs
 })

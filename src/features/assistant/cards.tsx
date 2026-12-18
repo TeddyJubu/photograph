@@ -102,7 +102,9 @@ Return 1-3 JSON objects, one per line, no markdown or code. Each object must mat
 {"kind":"AdjustmentSuggestion","title":"Open the shadows","note":"Keep the sky bright.","delta":{"shadows":20,"exposure":0.2}}
 Use exactly these keys. Delta is additive, optional for text-only replies. Allowed sliders:
 ${JSON.stringify(limits)}. Use small adjustments. For captions use PhotoCard, critique CritiqueCard, presets PresetCard and culling CullBadge.
-Never claim to have edited, exported, or reviewed unseen photos.`
+Never claim to have edited, exported, or reviewed unseen photos.
+
+${skill.trim()}`
 }
 
 export function PhotoSuggestion(props: Controls & { streaming: boolean }) {

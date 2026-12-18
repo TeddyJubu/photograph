@@ -26,6 +26,7 @@ Load only what the current task needs:
 | [references/pass-playbook.md](./references/pass-playbook.md) | Pass index + shared guide; load only [references/passes/pass-<N>.md](./references/passes/) for the current pass |
 | [references/genre-workflows.md](./references/genre-workflows.md) | Genre index; load only the relevant file under [references/genres/](./references/genres/) |
 | [references/aesthetics-and-ethics.md](./references/aesthetics-and-ethics.md) | What makes a photograph beautiful (T-008), consent/disclosure/ethics, capability boundary matrix, research gaps |
+| [references/in-app-assistant.md](./references/in-app-assistant.md) | Compact pass guide bundled into the Photograph app's built-in assistant system prompt (keep it short; it ships with every request) |
 | [references/database-index.md](./references/database-index.md) | Map of the 217-entry Knowledge Base: topics, categories, IDs |
 | [scripts/photograph_cli.mjs](./scripts/photograph_cli.mjs) | Inspect, render, auto-mask, match-vibe, validate, export, save-sidecar |
 | [scripts/query_kb.py](./scripts/query_kb.py) | Query the SQLite Knowledge Base by entry, pass, mistake, topic, gap |
