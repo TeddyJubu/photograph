@@ -1,8 +1,8 @@
 import { generateSystemPrompt } from '@openuidev/lang-core'
 import { createLibrary, defineAction, defineComponent, Renderer, useTriggerAction } from '@openuidev/react-lang'
-import { Button } from '@ui-sdk/react/button'
 import { createContext, useContext, useState } from 'react'
 import { z } from 'zod'
+import { Button } from '../../ui'
 import { limits, type Delta } from './context'
 
 const kinds = ['PhotoCard', 'CritiqueCard', 'AdjustmentSuggestion', 'PresetCard', 'CullBadge'] as const
@@ -31,6 +31,26 @@ export function parseCards(text: string, streaming: boolean) {
   return cards
 }
 
+const LABELS: Record<keyof Delta, string> = {
+  exposure: 'Exposure',
+  contrast: 'Contrast',
+  temp: 'Temperature',
+  tint: 'Tint',
+  highlights: 'Highlights',
+  shadows: 'Shadows',
+  whites: 'Whites',
+  blacks: 'Blacks',
+  vibrance: 'Vibrance',
+  saturation: 'Saturation',
+  clarity: 'Clarity',
+  dehaze: 'Dehaze',
+}
+
+function readout(key: keyof Delta, value: number) {
+  const text = key === 'exposure' ? Math.abs(value).toFixed(2) : String(Math.round(Math.abs(value)))
+  return `${value < 0 ? '−' : value > 0 ? '+' : ''}${text}`
+}
+
 const Apply = defineAction({ name: 'ApplyEdit', description: 'Commit one reviewed adjustment.', params: z.object({ delta: patch }) })
 type Controls = { card: Card; preview: (delta?: Delta) => void; apply: (delta: Delta) => void }
 const Actions = createContext<Controls | null>(null)
@@ -46,8 +66,8 @@ function Suggestion() {
     }}>
     <strong>{card.title}</strong>
     <p>{card.note}</p>
-    {keys.map(key => <label key={key}>
-      {key} <span>{delta[key]}</span>
+    {keys.map(key => <label key={key} className="suggestion-range">
+      {LABELS[key]} <span>{readout(key, delta[key] ?? 0)}</span>
       <input type="range" min={limits[key][0]} max={limits[key][1]} step={key === 'exposure' ? 0.05 : 1}
         value={delta[key]} onChange={event => {
           const next = { ...delta, [key]: event.target.valueAsNumber }
@@ -56,8 +76,8 @@ function Suggestion() {
         }} />
     </label>)}
     {keys.length > 0 && <div className="assistant-row">
-      <Button onClick={() => preview(delta)}>Preview</Button>
-      <Button onClick={() => void trigger('Apply', undefined, {
+      <Button size="sm" onClick={() => preview(delta)}>Preview</Button>
+      <Button size="sm" variant="primary" onClick={() => void trigger('Apply', undefined, {
         steps: [{ type: 'custom_action', name: Apply.name, params: { delta } }],
       })}>Apply</Button>
     </div>}

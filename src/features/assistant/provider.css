@@ -2,18 +2,6 @@
    .provider-settings and reuses Photograph's warm theme tokens. */
 
 .provider-settings {
-  --prov-ink: var(--ink, #211f1c);
-  --prov-paper: var(--paper, #eeede9);
-  --prov-glow: var(--glow, #fcfbf8);
-  --prov-muted: var(--muted, #635f59);
-  --prov-accent: var(--accent, #af4b21);
-  --prov-line: color-mix(in srgb, var(--prov-ink) 12%, transparent);
-  --prov-line-strong: color-mix(in srgb, var(--prov-ink) 24%, transparent);
-  --prov-soft: color-mix(in srgb, var(--prov-ink) 6%, transparent);
-  --prov-soft-2: color-mix(in srgb, var(--prov-ink) 11%, transparent);
-  --prov-card: color-mix(in srgb, var(--prov-glow) 72%, var(--prov-paper));
-  --prov-raised: color-mix(in srgb, var(--prov-glow) 94%, var(--prov-paper));
-
   display: flex;
   flex-direction: column;
   gap: 11px;
@@ -22,11 +10,11 @@
   max-width: 100%;
   min-width: 0;
   padding: 12px;
-  border: 1px solid var(--prov-line);
-  border-radius: 14px;
-  background: var(--prov-card);
-  color: var(--prov-ink);
-  font: 400 12px/1.4 Archivo, Inter, system-ui, sans-serif;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  color: var(--ink);
+  font: 400 12px/1.4 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -45,7 +33,7 @@
 }
 
 .provider-settings :focus-visible {
-  outline: 2px solid var(--prov-accent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -73,8 +61,8 @@
   height: 24px;
   flex: none;
   border-radius: 8px;
-  background: var(--prov-soft-2);
-  color: var(--prov-ink);
+  background: var(--soft-2);
+  color: var(--ink);
 }
 
 .provider-settings .prov-icon svg {
@@ -88,7 +76,7 @@
   font-weight: 650;
   letter-spacing: .01em;
   line-height: 1.2;
-  color: var(--prov-ink);
+  color: var(--ink);
 }
 
 .provider-settings .prov-badge {
@@ -97,10 +85,10 @@
   align-items: center;
   height: 20px;
   padding: 0 8px;
-  border: 1px solid var(--prov-line-strong);
-  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--prov-muted);
+  color: var(--muted);
   font-size: 9.5px;
   font-weight: 650;
   letter-spacing: .07em;
@@ -109,9 +97,9 @@
 }
 
 .provider-settings .prov-badge[data-local] {
-  border-color: color-mix(in srgb, var(--prov-accent) 34%, transparent);
-  background: color-mix(in srgb, var(--prov-accent) 9%, transparent);
-  color: var(--prov-accent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
 }
 
 /* ----- fields and labels ----- */
@@ -131,7 +119,7 @@
   letter-spacing: .055em;
   line-height: 1.2;
   text-transform: uppercase;
-  color: var(--prov-muted);
+  color: var(--muted);
 }
 
 /* ----- select ----- */
@@ -146,25 +134,25 @@
   min-width: 0;
   height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--prov-line-strong);
-  border-radius: 9px;
-  background: var(--prov-raised);
-  color: var(--prov-ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  color: var(--ink);
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, background-color var(--duration-fast) ease;
 }
 
 .provider-settings .prov-select-trigger:hover:not(:disabled) {
-  border-color: var(--prov-ink);
+  border-color: var(--ink);
 }
 
 .provider-settings .prov-select-trigger[aria-expanded="true"] {
-  border-color: var(--prov-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--prov-accent) 18%, transparent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .provider-settings .prov-select-trigger:disabled {
@@ -175,7 +163,7 @@
 .provider-settings .prov-select-trigger svg {
   width: 14px;
   height: 14px;
-  color: var(--prov-muted);
+  color: var(--muted);
 }
 
 .provider-settings [data-slot="select-value"] {
@@ -191,12 +179,12 @@
   max-width: min(280px, calc(100vw - 24px));
   max-height: var(--available-height, 320px);
   padding: 4px;
-  border: 1px solid var(--prov-line-strong);
-  border-radius: 11px;
-  background: var(--prov-raised);
-  color: var(--prov-ink);
-  box-shadow: 0 16px 32px -16px rgba(30, 20, 10, .45), 0 2px 8px rgba(30, 20, 10, .08);
-  font: 400 12px/1.35 Archivo, Inter, system-ui, sans-serif;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  font: 400 12px/1.35 var(--font-sans);
   overflow: auto;
 }
 
@@ -206,13 +194,13 @@
   font-weight: 650;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--prov-muted);
+  color: var(--muted);
 }
 
 .provider-settings [data-slot="select-separator"] {
   height: 1px;
   margin: 4px 6px;
-  background: var(--prov-line);
+  background: var(--line);
 }
 
 .provider-settings [data-slot="select-item"] {
@@ -223,17 +211,17 @@
   min-height: 32px;
   padding: 0 8px;
   border-radius: 8px;
-  color: var(--prov-ink);
+  color: var(--ink);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background-color .12s ease;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .provider-settings [data-slot="select-item"][data-highlighted] {
-  background: var(--prov-soft-2);
+  background: var(--soft-2);
 }
 
 .provider-settings [data-slot="select-item"][data-selected] {
@@ -257,7 +245,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  color: var(--prov-accent);
+  color: var(--accent);
 }
 
 .provider-settings [data-slot="select-item-indicator"] svg {
@@ -275,70 +263,34 @@
   min-width: 0;
 }
 
-.provider-settings .prov-model-row .prov-input {
+.provider-settings .prov-model-row .ui-input {
   flex: 1;
-  min-width: 0;
-}
-
-.provider-settings .prov-input,
-.provider-settings [data-slot="input"] {
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--prov-line-strong);
-  border-radius: 9px;
-  background: var(--prov-raised);
-  color: var(--prov-ink);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.2;
-  outline: none;
-  appearance: none;
-  -webkit-appearance: none;
-  transition: border-color .15s ease, box-shadow .15s ease;
-}
-
-.provider-settings .prov-input::placeholder {
-  color: var(--prov-muted);
-  opacity: .82;
-}
-
-.provider-settings .prov-input:focus-visible {
-  border-color: var(--prov-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--prov-accent) 20%, transparent);
-  outline: none;
-}
-
-.provider-settings .prov-input:disabled {
-  opacity: .5;
-  cursor: default;
 }
 
 /* ----- privacy copy ----- */
 
 .provider-settings .prov-privacy {
   padding: 8px 10px;
-  border: 1px solid var(--prov-line);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--prov-glow) 46%, transparent);
+  background: color-mix(in srgb, var(--glow) 46%, transparent);
 }
 
 .provider-settings .prov-privacy p {
   margin: 0;
   font-size: 11px;
   line-height: 1.45;
-  color: var(--prov-muted);
+  color: var(--muted);
 }
 
 .provider-settings .prov-privacy strong {
-  color: var(--prov-ink);
+  color: var(--ink);
   font-weight: 600;
 }
 
 .provider-settings .prov-privacy code {
-  font: 500 10.5px/1.2 "Courier Prime", ui-monospace, monospace;
-  color: var(--prov-ink);
+  font: 500 10.5px/1.2 var(--font-mono);
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 
@@ -358,55 +310,13 @@
   min-width: 0;
 }
 
-.provider-settings .prov-btn,
-.provider-settings [data-slot="button"].prov-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--prov-line-strong);
-  border-radius: 9px;
-  background: var(--prov-raised);
-  color: var(--prov-ink);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
-}
-
-.provider-settings .prov-btn:hover:not(:disabled) {
-  border-color: var(--prov-ink);
-}
-
-.provider-settings .prov-btn:disabled {
-  opacity: .45;
-  cursor: default;
-}
-
-.provider-settings .prov-btn-primary,
-.provider-settings [data-slot="button"].prov-btn-primary {
+.provider-settings .prov-actions .prov-btn-primary {
   flex: 1;
   min-width: 0;
-  background: var(--prov-ink);
-  border-color: var(--prov-ink);
-  color: var(--prov-paper);
-}
-
-.provider-settings .prov-btn-primary:hover:not(:disabled) {
-  background: var(--prov-accent);
-  border-color: var(--prov-accent);
-  color: var(--prov-paper);
 }
 
 .provider-settings .prov-btn-small {
   flex: none;
-  padding: 0 9px;
-  font-size: 11px;
-  font-weight: 550;
 }
 
 .provider-settings .prov-status {
@@ -414,7 +324,7 @@
   min-height: 15px;
   font-size: 10.5px;
   line-height: 1.4;
-  color: var(--prov-muted);
+  color: var(--muted);
 }
 
 .provider-settings .prov-status:empty {
@@ -422,22 +332,11 @@
 }
 
 .provider-settings .prov-status[data-tone="ok"] {
-  color: color-mix(in srgb, var(--prov-accent) 82%, var(--prov-ink));
+  color: color-mix(in srgb, var(--accent) 82%, var(--ink));
 }
 
 .provider-settings .prov-status[data-tone="error"] {
-  color: #b3261e;
-}
-
-:root[data-theme="dark"] .provider-settings .prov-status[data-tone="error"] {
-  color: #ff9d8f;
-}
-
-/* ----- dark theme tuning ----- */
-
-:root[data-theme="dark"] .provider-settings {
-  --prov-card: color-mix(in srgb, var(--prov-glow) 62%, var(--prov-paper));
-  --prov-raised: color-mix(in srgb, var(--prov-glow) 92%, var(--prov-paper));
+  color: var(--danger);
 }
 
 /* ----- reduced motion ----- */

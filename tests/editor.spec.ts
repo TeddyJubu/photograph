@@ -83,7 +83,10 @@ test('the export sheet retains RAW camera fields only when requested', async ({ 
   for (const keep of [true, false]) {
     await button(page, 'Export').click()
     const sheet = page.getByRole('dialog')
-    if (!keep) await sheet.getByText('Keep EXIF camera data').click()
+    if (!keep) {
+      await sheet.getByText('Advanced export options').click()
+      await sheet.getByText('Keep EXIF camera data').click()
+    }
     const pending = page.waitForEvent('download')
     await sheet.getByRole('button', { name: /save a copy/i }).click()
     const chunks: Buffer[] = []
@@ -120,6 +123,7 @@ test('a tight rotated crop exports detail from the original rather than the work
   await button(page, 'Wide 16:9').click()
   await button(page, 'Export').click()
   await expect(page.locator('.export-dims')).toHaveText(/1600 × 900/)
+  await page.getByRole('dialog').getByText('Advanced export options').click()
   await page.locator('.export-seg').getByText('PNG', { exact: true }).click()
   const download = page.waitForEvent('download', { timeout: 12000 })
   await page.getByRole('dialog').getByRole('button', { name: /save a copy/i }).click()

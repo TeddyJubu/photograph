@@ -1,7 +1,5 @@
-import { Button } from '@ui-sdk/react/button'
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress'
 import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
-import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from '@ui-sdk/react/slider'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle'
 import {
@@ -20,6 +18,7 @@ import {
   type ExportSize, type SizeOptions,
 } from '../../engine/tiles'
 import type { Photo } from '../../photos'
+import { Button, IconButton, Slider } from '../../ui'
 import './export.css'
 
 type Preset = 'quick' | 'post' | 'story' | 'carousel' | 'print' | 'pair' | 'replay'
@@ -158,6 +157,14 @@ function closeDialogElement(dialog: HTMLDialogElement | null): void {
     if (typeof dialog.close === 'function') dialog.close()
   } catch { /* fall through to removing the attribute */ }
   if (dialog.open || dialog.hasAttribute('open')) dialog.removeAttribute('open')
+}
+
+function clampSlides(value: number): number {
+  return Math.min(10, Math.max(3, Math.round(value)))
+}
+
+function clampQuality(value: number): number {
+  return Math.min(100, Math.max(30, Math.round(value)))
 }
 
 function fileStem(name: string): string {
@@ -568,6 +575,23 @@ export function ExportSheet(props: {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault()
           dismiss()
+          return
+        }
+        if (event.key !== 'Tab') return
+        const dialog = event.currentTarget
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
+        )).filter(element => element.getClientRects().length > 0)
+        if (!focusable.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement
+        if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+          event.preventDefault()
+          first.focus()
+        } else if (event.shiftKey && (active === first || !dialog.contains(active))) {
+          event.preventDefault()
+          last.focus()
         }
       }}
       onPointerDown={event => {
@@ -592,9 +616,9 @@ export function ExportSheet(props: {
               Rendered here from the original file. Nothing is uploaded.
             </p>
           </div>
-          <Button className="export-icon-btn" aria-label="Close export" title="Close (Esc)" onClick={dismiss}>
+          <IconButton className="export-icon-btn" aria-label="Close export" title="Close (Esc)" onClick={dismiss}>
             <X aria-hidden="true" />
-          </Button>
+          </IconButton>
         </header>
 
         <div className="export-body">
@@ -637,7 +661,7 @@ export function ExportSheet(props: {
             {preset === 'replay' && (
               <p className="export-hint" role="status">
                 {steps.length < 2
-                  ? 'Make an edit first — the replay plays your History.'
+                  ? 'Make an edit first: the replay plays your History.'
                   : 'Records your edit building up step by step, at up to 960 px, as MP4 when supported.'}
               </p>
             )}
@@ -645,25 +669,17 @@ export function ExportSheet(props: {
             {preset === 'carousel' && (
               <div className="export-carousel-opts">
                 <div className="export-field">
-                  <div className="export-field-head">
-                    <span className="export-label">Slides</span>
-                    <span className="export-value">{slides}</span>
-                  </div>
                   <Slider
                     className="export-slider"
+                    label="Slides"
                     value={slides}
                     min={3}
                     max={10}
                     step={1}
-                    onValueChange={value => setSlides(Math.min(10, Math.max(3, Math.round(value))))}
-                  >
-                    <SliderControl>
-                      <SliderTrack>
-                        <SliderIndicator />
-                        <SliderThumb aria-label="Slides" />
-                      </SliderTrack>
-                    </SliderControl>
-                  </Slider>
+                    defaultValue={3}
+                    onPreview={value => setSlides(clampSlides(value))}
+                    onCommit={value => setSlides(clampSlides(value))}
+                  />
                 </div>
                 <div className="export-field">
                   <span className="export-label">Slide shape</span>
@@ -685,7 +701,7 @@ export function ExportSheet(props: {
               </div>
             )}
 
-            <details className="export-advanced" open>
+            <details className="export-advanced">
               <summary>Advanced export options</summary>
               <div className="export-advanced-body">
                 {showFormat && (
@@ -708,26 +724,19 @@ export function ExportSheet(props: {
 
                 {showQuality && (
                   <div className="export-field">
-                    <div className="export-field-head">
-                      <span className="export-label">Quality</span>
-                      <span className="export-value">{qualityDisabled ? 'Lossless' : `${quality}%`}</span>
-                    </div>
                     <Slider
                       className="export-slider"
+                      label="Quality"
                       value={quality}
                       min={30}
                       max={100}
                       step={1}
+                      defaultValue={92}
                       disabled={qualityDisabled}
-                      onValueChange={value => setQuality(Math.round(value))}
-                    >
-                      <SliderControl>
-                        <SliderTrack>
-                          <SliderIndicator />
-                          <SliderThumb aria-label="Quality" />
-                        </SliderTrack>
-                      </SliderControl>
-                    </Slider>
+                      format={value => (qualityDisabled ? 'Lossless' : `${Math.round(value)}%`)}
+                      onPreview={value => setQuality(clampQuality(value))}
+                      onCommit={value => setQuality(clampQuality(value))}
+                    />
                   </div>
                 )}
 
@@ -757,13 +766,13 @@ export function ExportSheet(props: {
                   <label className="export-field export-field-inline">
                     <span className="export-label">Max megapixels</span>
                     <input
-                      className="export-input"
+                      className="ui-input export-input"
                       type="number"
                       inputMode="decimal"
                       min="0.1"
                       max="200"
-                      step="1"
-                      placeholder="Original"
+                      step="any"
+                      placeholder="Original size…"
                       value={maxMP}
                       aria-label="Max megapixels"
                       onChange={event => setMaxMP(event.target.value)}
@@ -778,7 +787,8 @@ export function ExportSheet(props: {
                       <small>{format === 'jpg' ? 'Camera settings only · GPS is never included' : 'JPEG only · stripped from this format'}</small>
                     </span>
                     <Switch
-                      checked={keepExif}
+                      aria-label="Keep EXIF camera data"
+                      checked={keepExif && format === 'jpg'}
                       disabled={format !== 'jpg'}
                       onCheckedChange={checked => setKeepExif(checked)}
                     >
@@ -793,7 +803,7 @@ export function ExportSheet(props: {
                       <b>Watermark</b>
                       <small>Corner mark · “edited in Photograph”</small>
                     </span>
-                    <Switch checked={mark} onCheckedChange={checked => setMark(checked)}>
+                    <Switch aria-label="Watermark" checked={mark} onCheckedChange={checked => setMark(checked)}>
                       <SwitchThumb />
                     </Switch>
                   </label>
@@ -826,7 +836,6 @@ export function ExportSheet(props: {
             <Button className="export-btn export-cancel" onClick={dismiss}>Cancel</Button>
             <Button
               className="export-btn export-save"
-              aria-label="Save a Copy"
               onClick={runSave}
               pendingAnnouncement="Saving"
             >

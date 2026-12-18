@@ -24,3 +24,4 @@ src-tauri/gen/
 # Editors
 .vscode/
 .idea/
+qa-artifacts/

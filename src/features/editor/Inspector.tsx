@@ -1,5 +1,3 @@
-import { Button } from '@ui-sdk/react/button'
-import { Slider, SliderControl, SliderThumb, SliderTrack } from '@ui-sdk/react/slider'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { Toggle } from '@ui-sdk/react/toggle'
@@ -21,7 +19,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { autoLevel, matchVibe } from '../../engine/analysis/assist'
 import { subjectMask } from '../../engine/analysis/detectors'
 import { ruleVersions, type RuleVersion } from '../../engine/analysis/enhance'
@@ -50,6 +48,7 @@ import {
 import type { OpenPhoto } from '../../engine/open'
 import { cloneRecipe } from '../../engine/replay'
 import type { InspectorProps } from './contract'
+import { Button, Chip, IconButton, IconToggle, Note, Section, Slider, Swatch } from '../../ui'
 import './inspector.css'
 
 type Change = InspectorProps['change']
@@ -60,14 +59,33 @@ type ThumbJob = { id: string; look?: string; recipe?: Recipe }
 
 const THUMB_LONG = 168
 const LOOK_AMT0 = 70
-const TEXT_COLORS = ['#ffffff', '#111111', '#f1e4c8', '#ff8a3a'] as const
-const FRAME_COLORS = ['#f3efe6', '#e9dcc6', '#c8b49a', '#8a9a86', '#4c5a6e', '#a8473a', '#1c1c1c'] as const
+// The recipe stores the hex value; the name is what people (and screen readers) see.
+const TEXT_COLORS: readonly { value: string; name: string }[] = [
+  { value: '#ffffff', name: 'White' },
+  { value: '#111111', name: 'Ink' },
+  { value: '#f1e4c8', name: 'Cream' },
+  { value: '#ff8a3a', name: 'Amber' },
+]
+const FRAME_COLORS: readonly { value: string; name: string }[] = [
+  { value: '#f3efe6', name: 'Cream' },
+  { value: '#e9dcc6', name: 'Sand' },
+  { value: '#c8b49a', name: 'Taupe' },
+  { value: '#8a9a86', name: 'Sage' },
+  { value: '#4c5a6e', name: 'Slate' },
+  { value: '#a8473a', name: 'Brick' },
+  { value: '#1c1c1c', name: 'Charcoal' },
+]
 const FRAME_ASPECT_LABELS: Record<FrameAspect, string> = {
   fit: 'Fit', '1:1': '1:1', '4:5': '4:5', '9:16': '9:16', '3:2': '3:2',
 }
-const ASPECT_CHOICES: readonly (readonly [Aspect, string])[] = [
-  ['orig', 'Original'], ['free', 'Free'], ['1:1', 'Square'],
-  ['4:5', 'Portrait 4:5'], ['9:16', 'Story 9:16'], ['16:9', 'Wide 16:9'],
+const ASPECT_CHOICES: readonly (readonly [Aspect, string, string])[] = [
+  ['orig', 'Original', 'Original aspect'],
+  ['free', 'Free', 'Free crop'],
+  ['1:1', 'Square', 'Square 1:1'],
+  ['4:5', '4:5', 'Portrait 4:5'],
+  ['5:4', '5:4', 'Landscape 5:4'],
+  ['9:16', '9:16', 'Story 9:16'],
+  ['16:9', 'Wide 16:9', 'Wide 16:9'],
 ]
 const ALIGN_CHOICES = [
   ['left', 'Align left', AlignLeft],
@@ -126,6 +144,7 @@ function fmtSigned(decimals = 0) {
   }
 }
 const fmtPercent = (v: number) => `${Math.round(v)}%`
+const fmtFractionPercent = (v: number) => `${Math.round(v * 100)}%`
 const fmtDecimalPercent = (v: number) => `${v.toFixed(1)}%`
 const fmtDegrees = (v: number) => {
   const rounded = Math.abs(v) < 0.05 ? 0 : v
@@ -252,77 +271,6 @@ async function referenceGrid(file: File): Promise<PixelGrid> {
   } finally {
     bitmap.close()
   }
-}
-
-function InspSlider({
-  label,
-  ariaLabel,
-  value,
-  min,
-  max,
-  step = 1,
-  defaultValue,
-  format = fmtPlain,
-  gradient,
-  disabled,
-  title,
-  onPreview,
-  onCommit,
-}: {
-  label: string
-  ariaLabel?: string
-  value: number
-  min: number
-  max: number
-  step?: number
-  defaultValue: number
-  format?: (value: number) => string
-  gradient?: string
-  disabled?: boolean
-  title?: string
-  onPreview: (value: number) => void
-  onCommit: (value: number) => void
-}) {
-  const bipolar = min < 0 && max > 0
-  const span = max - min
-  const pct = span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0
-  const zero = bipolar ? ((0 - min) / span) * 100 : 0
-  const fillLeft = bipolar ? Math.min(pct, zero) : 0
-  const fillWidth = bipolar ? Math.abs(pct - zero) : pct
-  const trackStyle = gradient ? ({ '--insp-track': gradient } as CSSProperties) : undefined
-  const notchStyle = bipolar ? ({ '--insp-zero': `${zero}%` } as CSSProperties) : undefined
-  const name = ariaLabel ?? label
-  return (
-    <div className="insp-slider" data-bipolar={bipolar || undefined} data-disabled={disabled || undefined}>
-      <div className="insp-slider-head">
-        <span className="insp-slider-label">{label}</span>
-        <span className="insp-slider-value" aria-hidden="true">{format(value)}</span>
-      </div>
-      <Slider
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        aria-label={name}
-        format={v => format(v as number)}
-        onValueChange={v => { if (typeof v === 'number') onPreview(v) }}
-        onValueCommit={v => { if (typeof v === 'number') onCommit(v) }}
-      >
-        <SliderControl
-          className="insp-slider-control"
-          title={title ? `${title} · Double-click to reset` : 'Double-click to reset'}
-          onDoubleClick={() => { if (!disabled && defaultValue !== value) onCommit(defaultValue) }}
-        >
-          <SliderTrack className="insp-slider-track" style={trackStyle}>
-            {bipolar && <span className="insp-slider-notch" style={notchStyle} aria-hidden="true" />}
-            <span className="insp-slider-fill" aria-hidden="true" style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }} />
-            <SliderThumb className="insp-slider-thumb" aria-label={name} />
-          </SliderTrack>
-        </SliderControl>
-      </Slider>
-    </div>
-  )
 }
 
 function More({
@@ -471,7 +419,7 @@ function LooksPanel({
             return (
               <Button key={version.name} className="insp-version" onClick={() => onApplyVersion(version)} title={version.note}>
                 <span className="insp-version-thumb">
-                  {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="insp-skeleton" aria-hidden="true" />}
+                  {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="ui-skeleton" aria-hidden="true" />}
                 </span>
                 <span className="insp-version-copy">
                   <span className="insp-version-name">{version.name}</span>
@@ -503,7 +451,7 @@ function LooksPanel({
                     <span className="insp-look-frame">
                       {thumb
                         ? <img src={thumb} alt="" draggable={false} />
-                        : <span className="insp-skeleton" aria-hidden="true" />}
+                        : <span className="ui-skeleton" aria-hidden="true" />}
                     </span>
                     <span className="insp-look-name">{name}</span>
                   </Toggle>
@@ -515,7 +463,7 @@ function LooksPanel({
       </div>
 
       <div className="insp-stack">
-        <InspSlider
+        <Slider
           label="Look strength"
           value={recipe.lookAmt}
           min={0}
@@ -529,7 +477,7 @@ function LooksPanel({
           onPreview={v => change({ ...recipe, lookAmt: v }, 'Look strength', true)}
           onCommit={v => change({ ...recipe, lookAmt: v }, `Look strength ${Math.round(v)}%`, false)}
         />
-        <InspSlider
+        <Slider
           label="Mood"
           value={recipe.lookMood}
           min={-100}
@@ -539,11 +487,11 @@ function LooksPanel({
           format={fmtSigned(0)}
           gradient={GRAD.contrast}
           disabled={lookOff}
-          title="Drag down for calmer, up for bolder"
+          title="Drag left for calmer, right for bolder"
           onPreview={v => change({ ...recipe, lookMood: v }, 'Look mood', true)}
           onCommit={v => change({ ...recipe, lookMood: v }, 'Look mood', false)}
         />
-        {lookOff && <p className="insp-note">Pick a look to tune its strength and mood.</p>}
+        {lookOff && <Note>Pick a look to tune its strength and mood.</Note>}
       </div>
 
       <div
@@ -572,7 +520,7 @@ function LooksPanel({
           onClick={() => fileRef.current?.click()}
           title="Use any photo as a style reference — film still, screenshot, anything"
         >
-          {vibeBusy ? <LoaderCircle className="insp-spin" aria-hidden="true" /> : <Upload aria-hidden="true" />}
+          {vibeBusy ? <LoaderCircle className="ui-spin" aria-hidden="true" /> : <Upload aria-hidden="true" />}
           {vibeBusy ? 'Reading reference…' : 'Match a vibe…'}
         </Button>
         <input
@@ -587,7 +535,7 @@ function LooksPanel({
           }}
         />
       </div>
-      <p className="insp-note">Drop a reference photo here to match its light, colour and grain.</p>
+      <Note>Drop a reference photo here to match its light, color and grain.</Note>
     </>
   )
 }
@@ -599,23 +547,23 @@ function LightPanel({ recipe, change }: PanelBase) {
   return (
     <>
       <div className="insp-stack">
-        <InspSlider
+        <Slider
           label="Brighten" value={recipe.exposure} min={-5} max={5} step={0.05} defaultValue={0}
           format={fmtSigned(2)} gradient={GRAD.exposure} title="Exposure"
           {...slider('exposure', 'Brighten')}
         />
-        <InspSlider
+        <Slider
           label="Contrast" value={recipe.contrast} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.contrast} title="Soft on the left, punchy on the right"
           {...slider('contrast', 'Contrast')}
         />
-        <InspSlider
+        <Slider
           label="Highlights" value={recipe.highlights} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.highlights}
           title="Drag left to recover bright areas, right to brighten them"
           {...slider('highlights', 'Highlights')}
         />
-        <InspSlider
+        <Slider
           label="Shadows" value={recipe.shadows} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.shadows}
           title="Drag right to lift shadows, left to deepen them"
@@ -623,19 +571,19 @@ function LightPanel({ recipe, change }: PanelBase) {
         />
       </div>
       <More id="insp-more-light" open={more} edited={moreEdited} onToggle={() => setMore(v => !v)}>
-        <InspSlider
+        <Slider
           label="Whites" value={recipe.whites} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.whites} {...slider('whites', 'Whites')}
         />
-        <InspSlider
+        <Slider
           label="Blacks" value={recipe.blacks} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.blacks} {...slider('blacks', 'Blacks')}
         />
-        <InspSlider
+        <Slider
           label="Clarity" value={recipe.clarity} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.soft} {...slider('clarity', 'Clarity')}
         />
-        <InspSlider
+        <Slider
           label="Texture" value={recipe.texture} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.soft} {...slider('texture', 'Texture')}
         />
@@ -651,29 +599,29 @@ function ColorPanel({ recipe, change }: PanelBase) {
   return (
     <>
       <div className="insp-stack">
-        <InspSlider
+        <Slider
           label="Warmth" value={recipe.temp} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.temp} title="Cooler on the left, warmer on the right"
           {...slider('temp', 'Warmth')}
         />
-        <InspSlider
+        <Slider
           label="Vibrance" value={recipe.vibrance} min={-100} max={100} step={1} defaultValue={0}
-          format={fmtSigned(0)} gradient={GRAD.vibrance} title="Lifts muted colours first"
+          format={fmtSigned(0)} gradient={GRAD.vibrance} title="Lifts muted colors first"
           {...slider('vibrance', 'Vibrance')}
         />
-        <InspSlider
+        <Slider
           label="Richness" value={recipe.saturation} min={-100} max={100} step={1} defaultValue={0}
-          format={fmtSigned(0)} gradient={GRAD.saturation} title="Overall colour depth"
+          format={fmtSigned(0)} gradient={GRAD.saturation} title="Overall color depth"
           {...slider('saturation', 'Richness')}
         />
       </div>
       <More id="insp-more-color" open={more} edited={moreEdited} onToggle={() => setMore(v => !v)}>
-        <InspSlider
+        <Slider
           label="Tint" value={recipe.tint} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.tint} title="Green on the left, magenta on the right"
           {...slider('tint', 'Tint')}
         />
-        <InspSlider
+        <Slider
           label="Dehaze" value={recipe.dehaze} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.dehaze} title="Clear haze on the right, add softness on the left"
           {...slider('dehaze', 'Dehaze')}
@@ -769,7 +717,7 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
     const base = isAutoCrop(img, geo) ? maxCrop(img, next) : (geo.crop.slice() as Crop)
     next.crop = fitCrop(img, next, base)
     change({ ...recipe, geo: next }, `Auto level ${fmtDegrees(angle)}`, false)
-    notify(`Levelled by ${Math.abs(angle).toFixed(1)}°`)
+    notify(`Leveled by ${Math.abs(angle).toFixed(1)}°`)
   }
 
   function reset() {
@@ -780,24 +728,24 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
 
   return (
     <>
-      <section className="insp-section insp-section-first" aria-label="Aspect">
-        <h3 className="insp-section-title">Aspect</h3>
+      <Section first title="Aspect" aria-label="Aspect">
         <div className="insp-chip-grid">
-          {ASPECT_CHOICES.map(([id, name]) => (
-            <Toggle
+          {ASPECT_CHOICES.map(([id, name, title]) => (
+            <Chip
               key={id}
-              className="insp-chip"
               pressed={geo.aspect === id}
-              onPressedChange={() => setAspect(id, name)}
+              onPressedChange={() => setAspect(id, title)}
+              title={title}
+              aria-label={title}
             >
               {name}
-            </Toggle>
+            </Chip>
           ))}
         </div>
-      </section>
+      </Section>
 
       <div className="insp-stack">
-        <InspSlider
+        <Slider
           label="Straighten" value={geo.angle} min={-45} max={45} step={0.1} defaultValue={0}
           format={fmtDegrees} gradient={GRAD.contrast} title="Straighten the horizon"
           onPreview={v => setAngle(v, true)}
@@ -815,13 +763,13 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
       </div>
 
       <More id="insp-more-crop" open={more} edited={moreEdited} onToggle={() => setMore(v => !v)}>
-        <InspSlider
+        <Slider
           label="Vertical" value={geo.perspV ?? 0} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.contrast} title="Vertical perspective"
           onPreview={v => setPerspective('perspV', v, true)}
           onCommit={v => setPerspective('perspV', v, false)}
         />
-        <InspSlider
+        <Slider
           label="Horizontal" value={geo.perspH ?? 0} min={-100} max={100} step={1} defaultValue={0}
           format={fmtSigned(0)} gradient={GRAD.contrast} title="Horizontal perspective"
           onPreview={v => setPerspective('perspH', v, true)}
@@ -831,7 +779,7 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
 
       <div className="insp-crop-foot">
         <span>Output {ow} × {oh} px</span>
-        <Button className="insp-link-btn" disabled={!geoEdited(geo)} onClick={reset}>Reset crop</Button>
+        <Button variant="ghost" size="sm" disabled={!geoEdited(geo)} onClick={reset}>Reset crop</Button>
       </div>
     </>
   )
@@ -956,13 +904,13 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
   return (
     <>
       <div className="insp-stack">
-        <InspSlider
+        <Slider
           label="Sharpen" value={recipe.sharpen} min={0} max={150} step={1} defaultValue={0}
           format={fmtPlain} gradient={GRAD.soft} title="Bring out fine detail"
           onPreview={v => change(withSlider(recipe, 'sharpen', v), 'Sharpen', true)}
           onCommit={v => change(withSlider(recipe, 'sharpen', v), 'Sharpen', false)}
         />
-        <InspSlider
+        <Slider
           label="Vignette" value={Math.max(0, Math.min(100, -recipe.vignette))} min={0} max={100} step={1} defaultValue={0}
           format={fmtPercent} gradient={GRAD.vignette} title="Darken the corners"
           onPreview={v => change(withSlider(recipe, 'vignette', -v), 'Vignette', true)}
@@ -970,36 +918,35 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
         />
       </div>
 
-      <section className="insp-section" aria-label="Background blur">
-        <h3 className="insp-section-title">Background blur</h3>
+      <Section title="Background blur" aria-label="Background blur">
         {blurMask ? (
           <div className="insp-blur-active">
-            <InspSlider
+            <Slider
               label="Blur strength" value={blurMask.adj.blur} min={0} max={100} step={1} defaultValue={55}
               format={fmtPercent} gradient={GRAD.blur} title="Softness of the background"
               onPreview={v => updateBlur(v, true)}
               onCommit={v => updateBlur(v, false)}
             />
             <div className="insp-blur-row">
-              <span className="insp-note">Subject stays sharp</span>
-              <Button className="insp-icon-btn" aria-label="Remove background blur" title="Remove background blur" onClick={removeBlur}>
+              <Note>Subject stays sharp</Note>
+              <IconButton variant="danger" aria-label="Remove background blur" title="Remove background blur" onClick={removeBlur}>
                 <Trash2 aria-hidden="true" />
-              </Button>
+              </IconButton>
             </div>
           </div>
         ) : (
           <>
             <Button className="insp-wide" onClick={() => void addBackgroundBlur()} disabled={blurBusy} title="Find the subject and blur what is behind it">
-              {blurBusy ? <LoaderCircle className="insp-spin" aria-hidden="true" /> : <Aperture aria-hidden="true" />}
+              {blurBusy ? <LoaderCircle className="ui-spin" aria-hidden="true" /> : <Aperture aria-hidden="true" />}
               {blurBusy ? 'Finding the subject…' : 'Blur background'}
             </Button>
-            <p className="insp-note">Keeps your subject sharp and softly blurs what’s behind it.</p>
+            <Note>Keeps your subject sharp and softly blurs what’s behind it.</Note>
           </>
         )}
-      </section>
+      </Section>
 
       <div className="insp-stack">
-        <InspSlider
+        <Slider
           label="Film grain" value={recipe.grain} min={0} max={100} step={1} defaultValue={0}
           format={fmtPercent} gradient={GRAD.grain} title="Add fine film texture"
           onPreview={v => change(withSlider(recipe, 'grain', v), 'Film grain', true)}
@@ -1008,37 +955,37 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
       </div>
 
       <More id="insp-more-finish" open={more} edited={moreEdited} onToggle={() => setMore(v => !v)}>
-        <InspSlider
+        <Slider
           label="Noise reduction" value={recipe.nr} min={0} max={100} step={1} defaultValue={0}
           format={fmtPercent} gradient={GRAD.blur} title="Smooth sensor noise"
           onPreview={v => change(withSlider(recipe, 'nr', v), 'Noise reduction', true)}
           onCommit={v => change(withSlider(recipe, 'nr', v), 'Noise reduction', false)}
         />
-        <InspSlider
-          label="Colour noise" value={recipe.nrColor} min={0} max={100} step={1} defaultValue={0}
+        <Slider
+          label="Color noise" value={recipe.nrColor} min={0} max={100} step={1} defaultValue={0}
           format={fmtPercent} gradient={GRAD.blur}
-          onPreview={v => change(withSlider(recipe, 'nrColor', v), 'Colour noise', true)}
-          onCommit={v => change(withSlider(recipe, 'nrColor', v), 'Colour noise', false)}
+          onPreview={v => change(withSlider(recipe, 'nrColor', v), 'Color noise', true)}
+          onCommit={v => change(withSlider(recipe, 'nrColor', v), 'Color noise', false)}
         />
-        <InspSlider
+        <Slider
           label="Halation" value={recipe.halation} min={0} max={100} step={1} defaultValue={0}
           format={fmtPercent} gradient={GRAD.grain}
           onPreview={v => change(withSlider(recipe, 'halation', v), 'Halation', true)}
           onCommit={v => change(withSlider(recipe, 'halation', v), 'Halation', false)}
         />
-        <InspSlider
+        <Slider
           label="Bloom" value={recipe.bloom} min={0} max={100} step={1} defaultValue={0}
           format={fmtPercent} gradient={GRAD.grain}
           onPreview={v => change(withSlider(recipe, 'bloom', v), 'Bloom', true)}
           onCommit={v => change(withSlider(recipe, 'bloom', v), 'Bloom', false)}
         />
-        <InspSlider
+        <Slider
           label="Grain size" value={recipe.grainSize} min={0} max={100} step={1} defaultValue={25}
           format={fmtPercent} gradient={GRAD.grain}
           onPreview={v => change(withSlider(recipe, 'grainSize', v), 'Grain size', true)}
           onCommit={v => change(withSlider(recipe, 'grainSize', v), 'Grain size', false)}
         />
-        <InspSlider
+        <Slider
           label="Grain roughness" value={recipe.grainRough} min={0} max={100} step={1} defaultValue={50}
           format={fmtPercent} gradient={GRAD.grain}
           onPreview={v => change(withSlider(recipe, 'grainRough', v), 'Grain roughness', true)}
@@ -1046,8 +993,7 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
         />
       </More>
 
-      <section className="insp-section" aria-label="Frames and date stamp">
-        <h3 className="insp-section-title">Frames &amp; Date Stamp</h3>
+      <Section title={<>Frames &amp; Date Stamp</>} aria-label="Frames and date stamp">
         <div className="insp-frame-grid">
           {FRAME_STYLES.map(([id, name]) => (
             <Toggle
@@ -1068,20 +1014,19 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
           <span className="insp-mini-label">Format</span>
           <div className="insp-chip-row">
             {FRAME_ASPECTS.map(id => (
-              <Toggle
+              <Chip
                 key={id}
-                className="insp-chip"
                 pressed={frame.aspect === id}
                 onPressedChange={() => { if (frame.aspect !== id) setFrame({ aspect: id }, `Format ${FRAME_ASPECT_LABELS[id]}`) }}
               >
                 {FRAME_ASPECT_LABELS[id]}
-              </Toggle>
+              </Chip>
             ))}
           </div>
         </div>
 
         {frame.style !== 'none' && (
-          <InspSlider
+          <Slider
             label="Border width" value={frame.size} min={0} max={30} step={0.5} defaultValue={5}
             format={fmtDecimalPercent} gradient={GRAD.soft} title="Width of the frame border"
             onPreview={v => setFrame({ size: v }, 'Border width', true)}
@@ -1091,24 +1036,22 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
 
         {frame.style === 'color' && (
           <div className="insp-frame-row">
-            <span className="insp-mini-label">Colour</span>
-            <div className="insp-swatches" role="group" aria-label="Frame colour">
-              {FRAME_COLORS.map(color => (
-                <Toggle
-                  key={color}
-                  className="insp-swatch"
-                  style={{ background: color }}
-                  pressed={frame.color === color}
-                  onPressedChange={() => { if (frame.color !== color) setFrame({ color }, 'Frame colour') }}
-                  aria-label={`Frame colour ${color}`}
-                  title={color}
+            <span className="insp-mini-label">Color</span>
+            <div className="insp-swatches" role="group" aria-label="Frame color">
+              {FRAME_COLORS.map(({ value, name }) => (
+                <Swatch
+                  key={value}
+                  color={value}
+                  name={name}
+                  pressed={frame.color === value}
+                  onPressedChange={() => { if (frame.color !== value) setFrame({ color: value }, 'Frame color') }}
                 />
               ))}
             </div>
           </div>
         )}
 
-        <div className="insp-row">
+        <label className="insp-row">
           <span className="insp-row-label">Date stamp</span>
           <Switch
             className="insp-switch"
@@ -1118,13 +1061,13 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
           >
             <SwitchThumb className="insp-switch-thumb" />
           </Switch>
-        </div>
+        </label>
         {frame.date && (
-          <div className="insp-date-row">
-            <label htmlFor="insp-date-text">Imprint text (leave empty for the photo’s date)</label>
+          <div className="insp-date-row ui-field">
+            <label className="ui-field-label" htmlFor="insp-date-text">Imprint text (leave empty for the photo’s date)</label>
             <input
               id="insp-date-text"
-              className="insp-input"
+              className="ui-input"
               value={frame.dateText}
               maxLength={12}
               placeholder="’26  12  18"
@@ -1148,10 +1091,10 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
         )}
 
         <div className="insp-text-block">
-          <div className="insp-section-head">
+          <div className="ui-section-head">
             <h4 className="insp-mini-title">Text</h4>
             <Button
-              className="insp-small-btn"
+              size="sm"
               onClick={addText}
               disabled={layers.length >= 4}
               title={layers.length >= 4 ? 'Four text layers is the limit' : 'Add a line of text'}
@@ -1165,7 +1108,7 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
                 {layers.map((layer, i) => (
                   <div key={i} className={i === activeIndex ? 'insp-text-row is-selected' : 'insp-text-row'}>
                     <input
-                      className="insp-input"
+                      className="ui-input"
                       value={layer.t}
                       maxLength={80}
                       placeholder="Your words"
@@ -1185,24 +1128,24 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
                         if (event.key === 'Enter') event.currentTarget.blur()
                       }}
                     />
-                    <Button
-                      className="insp-icon-btn"
+                    <IconButton
+                      variant="danger"
                       aria-label={`Delete text layer ${i + 1}`}
                       title="Delete text"
                       onClick={() => removeText(i)}
                     >
                       <Trash2 aria-hidden="true" />
-                    </Button>
+                    </IconButton>
                   </div>
                 ))}
               </div>
               {active && (
                 <div className="insp-text-controls">
-                  <label className="insp-field">
-                    <span className="insp-field-label">Typeface</span>
+                  <label className="insp-field ui-field-row">
+                    <span className="ui-field-label insp-field-label">Typeface</span>
                     <span className="insp-select-wrap">
                       <select
-                        className="insp-select"
+                        className="ui-select"
                         value={active.font}
                         aria-label="Typeface"
                         onChange={event => editText(activeIndex, { font: event.target.value as TextFont }, 'Typeface', false)}
@@ -1214,47 +1157,55 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
                     </span>
                   </label>
                   <div className="insp-inline-row">
-                    <div className="insp-swatches" role="group" aria-label="Text colour">
-                      {TEXT_COLORS.map(color => (
-                        <Toggle
-                          key={color}
-                          className="insp-swatch"
-                          style={{ background: color }}
-                          pressed={active.color === color}
-                          onPressedChange={() => { if (active.color !== color) editText(activeIndex, { color }, 'Text colour', false) }}
-                          aria-label={`Text colour ${color}`}
-                          title={color}
+                    <div className="insp-swatches" role="group" aria-label="Text color">
+                      {TEXT_COLORS.map(({ value, name }) => (
+                        <Swatch
+                          key={value}
+                          color={value}
+                          name={name}
+                          pressed={active.color === value}
+                          onPressedChange={() => { if (active.color !== value) editText(activeIndex, { color: value }, 'Text color', false) }}
                         />
                       ))}
                     </div>
                     <div className="insp-align" role="group" aria-label="Text alignment">
                       {ALIGN_CHOICES.map(([align, label, Icon]) => (
-                        <Toggle
+                        <IconToggle
                           key={align}
-                          className="insp-icon-toggle"
                           pressed={active.align === align}
                           onPressedChange={() => { if (active.align !== align) editText(activeIndex, { align }, 'Text alignment', false) }}
                           aria-label={label}
                           title={label}
                         >
                           <Icon aria-hidden="true" />
-                        </Toggle>
+                        </IconToggle>
                       ))}
                     </div>
                   </div>
-                  <InspSlider
+                  <Slider
                     label="Text size" value={active.size} min={2} max={30} step={0.5} defaultValue={7}
                     format={fmtSize} gradient={GRAD.soft}
                     onPreview={v => editText(activeIndex, { size: v }, 'Text size', true)}
                     onCommit={v => editText(activeIndex, { size: v }, 'Text size', false)}
                   />
+                  <Slider
+                    label="Horizontal position" value={active.x} min={0} max={1} step={0.01} defaultValue={0.5}
+                    format={fmtFractionPercent}
+                    onPreview={v => editText(activeIndex, { x: v }, 'Text position', true)}
+                    onCommit={v => editText(activeIndex, { x: v }, 'Text position', false)}
+                  />
+                  <Slider
+                    label="Vertical position" value={active.y} min={0} max={1} step={0.01} defaultValue={0.5}
+                    format={fmtFractionPercent}
+                    onPreview={v => editText(activeIndex, { y: v }, 'Text position', true)}
+                    onCommit={v => editText(activeIndex, { y: v }, 'Text position', false)}
+                  />
                 </div>
               )}
-              <p className="insp-note">Drag text on the photo to place it.</p>
             </>
           )}
         </div>
-      </section>
+      </Section>
     </>
   )
 }
@@ -1427,7 +1378,7 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
   const baseProps: PanelBase = { image, recipe, change, notify }
 
   return (
-    <div className="insp-panel">
+    <div className="insp-panel ui-panel">
       <section className="insp-enhance" data-active={enhanced || undefined} aria-label="Enhancement intensity">
         <div className="insp-enhance-head">
           <span className="insp-enhance-title"><Sparkles aria-hidden="true" /> Enhance</span>
@@ -1438,7 +1389,7 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
             {enhanced ? 'On' : 'Off'}
           </span>
         </div>
-        <InspSlider
+        <Slider
           label="Intensity"
           ariaLabel="Enhancement intensity"
           value={intensity}
@@ -1446,8 +1397,8 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
           max={100}
           step={1}
           defaultValue={100}
-          format={fmtPercent}
-          gradient={GRAD.enhance}
+          format={enhanced ? fmtPercent : () => '—'}
+          gradient={enhanced ? GRAD.enhance : undefined}
           disabled={!enhanced}
           title="How strongly Enhance is applied"
           onPreview={v => setIntensity(v, true)}
@@ -1463,7 +1414,12 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
               <TabsTab key={id} value={id} className="insp-tab">
                 <span className="insp-tab-text">
                   {label}
-                  {edits[id] && <span className="insp-dot" aria-hidden="true" />}
+                  {edits[id] && (
+                    <>
+                      <span className="insp-dot" aria-hidden="true" />
+                      <span className="sr-only"> (edited)</span>
+                    </>
+                  )}
                 </span>
               </TabsTab>
             ))}

@@ -25,8 +25,13 @@ export function App() {
   }
 
   function fromPaths(paths: string[]) {
-    const items = paths.filter(path => extensions.includes(path.split('.').pop()!.toLowerCase()))
-    if (items.length) show(items.map(path => ({ name: path.split('/').pop()!, path })))
+    const extensionOf = (path: string) => {
+      const base = path.split(/[\\/]/).pop() ?? ''
+      const dot = base.lastIndexOf('.')
+      return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
+    }
+    const items = paths.filter(path => extensions.includes(extensionOf(path)))
+    if (items.length) show(items.map(path => ({ name: path.split(/[\\/]/).pop() || path, path })))
     else setError('Choose a supported photo or camera RAW file.')
   }
 
@@ -48,6 +53,19 @@ export function App() {
   useShortcut(photos.length ? 'Escape' : null, () => {
     if (!document.querySelector('dialog[open]')) show([])
   })
+
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (photos.length) {
+      wasEditing.current = true
+      return
+    }
+    if (!wasEditing.current) return
+    wasEditing.current = false
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.welcome .open')?.focus()
+    })
+  }, [photos.length])
 
   useEffect(() => {
     if (!desktop) return
@@ -114,8 +132,10 @@ export function App() {
 
   return (
     <div className="app"
+      data-desktop={desktop || undefined}
       onDragOver={event => { event.preventDefault(); if (!desktop) setDragging(true) }}
       onDragLeave={event => { if (!event.relatedTarget) setDragging(false) }}
+      onDropCapture={() => setDragging(false)}
       onDrop={event => {
         event.preventDefault()
         setDragging(false)
@@ -134,9 +154,14 @@ export function App() {
           if (event.target.files) fromFiles(event.target.files)
           event.target.value = ''
         }} />
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div className="app-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setError('')}>Dismiss</button>
+        </div>
+      )}
       {photos.length
-        ? <Suspense fallback={<p role="status">Opening editor…</p>}><Viewer key={id} photos={photos} /></Suspense>
+        ? <Suspense fallback={<main className="opening"><p role="status">Opening editor…</p></main>}><Viewer key={id} photos={photos} /></Suspense>
         : <Welcome show={show} open={choose} openSample={(name, url) => show([{ name, url }])} />}
       {dragging && <div className="drop" role="status">Drop to open photos</div>}
     </div>

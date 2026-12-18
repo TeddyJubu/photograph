@@ -1,11 +1,11 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import { Button } from '@ui-sdk/react/button'
 import { useEffect, useRef, useState } from 'react'
 import { fixRecipe } from '../../engine/analysis/enhance'
 import { EngineSession } from '../../engine/gl/engine'
 import { MAX_MASKS, type Mask, type Recipe } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import type { ProProps } from '../editor/contract'
+import { Button } from '../../ui'
 import { parseCards, PhotoSuggestion, systemPrompt, type Card } from './cards'
 import { applicableDelta, describePoint, limits, snapshot, suggestion, withSelection, type Delta } from './context'
 import { ProviderSettings, providers, type Provider } from './ProviderSettings'
@@ -171,8 +171,8 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
 
   return <section className="assistant" aria-label="Photo assistant">
     <h2>Photo assistant</h2>
-    <Button disabled={busy} onClick={local}>Suggest adjustments offline</Button>
-    <Button disabled={busy || image.cpu || recipe.masks.length >= MAX_MASKS}
+    <Button className="assistant-btn" disabled={busy} onClick={local}>Suggest adjustments offline</Button>
+    <Button className="assistant-btn" disabled={busy || image.cpu || recipe.masks.length >= MAX_MASKS}
       aria-pressed={aiming || !!selection}
       onClick={() => {
         setMessage('')
@@ -195,17 +195,17 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     }} />
     <div className="assistant-row">
       {['Why does this look flat?', 'Make the subject pop', 'Fix harsh sky', 'Give me 3 vibes', 'Write alt text', 'Check expression'].map(text =>
-        <Button key={text} disabled={busy} onClick={() => setPrompt(text)}>{text}</Button>)}
+        <Button key={text} size="sm" disabled={busy} onClick={() => setPrompt(text)}>{text}</Button>)}
     </div>
     <textarea aria-label="Ask about this photo" maxLength={1500} disabled={busy} value={prompt}
-      onChange={e => setPrompt(e.target.value)} placeholder="What would you like to change?" />
+      onChange={e => setPrompt(e.target.value)} placeholder="What would you like to change…" />
     <p>{!desktop ? 'Model requests require the desktop app.' : scope.local
       ? 'Local endpoint. Use an offline model to keep the preview on this Mac.'
       : `Send shares a 768 px preview, adjustments and your message directly with ${scope.name}.`}</p>
-    {busy ? <Button onClick={() => { stop(); setBusy(false); setCards([]); preview() }}>Stop</Button>
-      : <Button disabled={!desktop || !prompt.trim() || !model.trim() || aiming} onClick={() => void send()}>Send to {scope.name}</Button>}
+    {busy ? <Button className="assistant-btn" onClick={() => { stop(); setBusy(false); setCards([]); preview() }}>Stop</Button>
+      : <Button variant="primary" className="assistant-btn" disabled={!desktop || !prompt.trim() || !model.trim() || aiming} onClick={() => void send()}>Send to {scope.name}</Button>}
     <p aria-live="polite">{busy ? 'Reading the photo…' : message}</p>
-    {last === recipe && <Button onClick={undo}>Undo suggestion</Button>}
+    {last === recipe && <Button className="assistant-btn" onClick={undo}>Undo suggestion</Button>}
     {cards.map((card, i) => <PhotoSuggestion key={`${i}:${card.title}`} card={card} streaming={busy}
       preview={delta => {
         if (selection && !Object.keys(applicableDelta(delta, selection)).length) return preview()

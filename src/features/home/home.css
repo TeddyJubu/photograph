@@ -1,30 +1,21 @@
 /* Welcome home screen: recent edits, linked folders and compact layouts. */
 
 main.welcome {
-  --home-line: color-mix(in srgb, var(--ink) 12%, transparent);
-  --home-line-strong: color-mix(in srgb, var(--ink) 24%, transparent);
-  --home-card: color-mix(in srgb, var(--glow) 72%, transparent);
-  --home-card-hover: color-mix(in srgb, var(--glow) 96%, transparent);
+  /* Home-specific semantic colours only; surfaces/lines come from global tokens. */
   --home-star: #b86e12;
   --home-pick-bg: #2f7a57;
   --home-pick-fg: #ffffff;
   --home-reject-bg: #b23a2e;
   --home-reject-fg: #ffffff;
-  --home-reject-ink: #a83226;
   padding-block: 14px 72px;
 }
 
 :root[data-theme="dark"] .welcome {
-  --home-line: color-mix(in srgb, var(--ink) 16%, transparent);
-  --home-line-strong: color-mix(in srgb, var(--ink) 30%, transparent);
-  --home-card: color-mix(in srgb, var(--glow) 62%, transparent);
-  --home-card-hover: color-mix(in srgb, var(--glow) 94%, transparent);
   --home-star: #ffc56b;
   --home-pick-bg: #7fd6a9;
   --home-pick-fg: #0d2418;
   --home-reject-bg: #ff9d90;
   --home-reject-fg: #2a0b07;
-  --home-reject-ink: #ff9d90;
 }
 
 .welcome .sr-only {
@@ -61,11 +52,12 @@ main.welcome {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   margin-bottom: 10px;
 }
 
-.welcome .section-head h2 {
-  margin: 0;
+.welcome h2 {
+  margin: 0 0 10px;
   font-size: 12px;
   font-weight: 650;
   letter-spacing: .08em;
@@ -73,10 +65,19 @@ main.welcome {
   color: var(--muted);
 }
 
+.welcome .section-head h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .welcome .count-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   min-width: 20px;
   height: 18px;
   padding: 0 6px;
@@ -100,7 +101,7 @@ main.welcome {
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
-  scrollbar-color: var(--home-line-strong) transparent;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .welcome .recent-list::-webkit-scrollbar {
@@ -108,7 +109,7 @@ main.welcome {
 }
 
 .welcome .recent-list::-webkit-scrollbar-thumb {
-  background: var(--home-line-strong);
+  background: var(--line-strong);
   border-radius: 999px;
 }
 
@@ -123,6 +124,7 @@ main.welcome {
 
 .welcome .recent-card {
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -130,19 +132,23 @@ main.welcome {
   gap: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--home-line);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--home-card);
+  background: var(--card);
   color: var(--ink);
   text-align: left;
   box-shadow: 0 10px 22px -18px #130f0b80;
   transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease;
 }
 
+.welcome .recent-card:active {
+  transform: none;
+}
+
 .welcome .recent-card:hover {
   transform: translateY(-2px);
-  background: var(--home-card-hover);
-  border-color: var(--home-line-strong);
+  background: var(--raised);
+  border-color: var(--line-strong);
   box-shadow: 0 16px 26px -18px #130f0b99;
 }
 
@@ -219,6 +225,7 @@ main.welcome {
 
 .welcome .recent-name {
   display: block;
+  min-width: 0;
   overflow: hidden;
   color: var(--ink);
   font-size: 12.5px;
@@ -233,6 +240,7 @@ main.welcome {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
   min-height: 14px;
 }
 
@@ -259,7 +267,7 @@ main.welcome {
 .welcome .recent-notice {
   margin: 0;
   padding: 12px 14px;
-  border: 1px dashed var(--home-line);
+  border: 1px dashed var(--line);
   border-radius: 10px;
   background: color-mix(in srgb, var(--glow) 42%, transparent);
   color: var(--muted);
@@ -274,8 +282,8 @@ main.welcome {
 .welcome .recent-notice[role="alert"] {
   padding: 10px 14px;
   border-style: solid;
-  border-color: color-mix(in srgb, var(--home-reject-ink) 35%, transparent);
-  color: var(--home-reject-ink);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger);
   text-align: left;
 }
 
@@ -291,15 +299,19 @@ main.welcome {
 
 .welcome .open:hover {
   opacity: .92;
+  background: var(--ink);
+  color: var(--paper);
   transform: translateY(-1px);
 }
 
 .welcome .link-folder {
   width: 100%;
-  height: 42px;
+  height: 44px;
   margin-bottom: 20px;
+  justify-content: flex-start;
+  padding-inline: 20px;
   gap: 8px;
-  border: 1px solid var(--home-line);
+  border: 1px solid var(--line);
   border-radius: 21px;
   background: color-mix(in srgb, var(--glow) 55%, transparent);
   color: var(--ink);
@@ -310,7 +322,15 @@ main.welcome {
 
 .welcome .link-folder:hover {
   background: var(--wash);
-  border-color: var(--home-line-strong);
+  border-color: var(--line-strong);
+}
+
+.welcome .link-folder:active {
+  background: var(--soft-2);
+}
+
+.welcome .folder-item:active {
+  background: var(--soft-2);
 }
 
 .welcome .link-folder svg {
@@ -327,7 +347,7 @@ main.welcome {
 
 .welcome .folder-status[role="alert"] {
   padding: 0;
-  color: var(--home-reject-ink);
+  color: var(--danger);
   text-align: left;
 }
 
@@ -341,6 +361,10 @@ main.welcome {
   margin-bottom: 8px;
 }
 
+.welcome .invite > h2 {
+  margin-top: 2px;
+}
+
 .welcome .folder-list {
   list-style: none;
   margin: 0 -6px;
@@ -348,15 +372,16 @@ main.welcome {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 140px;
+  max-height: 156px;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--home-line-strong) transparent;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .welcome .folder-item {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -372,7 +397,7 @@ main.welcome {
 
 .welcome .folder-item:hover {
   background: var(--wash);
-  border-color: var(--home-line);
+  border-color: var(--line);
 }
 
 .welcome .folder-icon {
@@ -390,6 +415,7 @@ main.welcome {
 }
 
 .welcome .folder-name {
+  min-width: 0;
   overflow: hidden;
   font-size: 12.5px;
   font-weight: 560;
@@ -402,6 +428,9 @@ main.welcome {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
@@ -450,7 +479,7 @@ main.welcome {
   }
 
   .welcome .folder-list {
-    max-height: 104px;
+    max-height: 102px;
   }
 
   .welcome .recent-list {
@@ -467,7 +496,9 @@ main.welcome {
   }
 
   .welcome .recent-card:hover,
-  .welcome .open:hover {
+  .welcome .recent-card:active,
+  .welcome .open:hover,
+  .welcome .open:active {
     transform: none;
   }
 }

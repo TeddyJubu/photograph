@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { Button } from '@ui-sdk/react/button'
+import { useShortcutHint } from '@ui-sdk/react/shortcuts'
 import { Toggle } from '@ui-sdk/react/toggle'
 import { Columns2, Contrast, Download, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
@@ -11,6 +11,7 @@ import { openPhoto, preview, type OpenPhoto } from '../../engine/open'
 import { lerpP, rawOf } from '../../engine/replay'
 import type { Photo } from '../../photos'
 import { loadEdits, remember, sidecarRecipe, writeSidecar } from '../../storage/edits'
+import { Button, Note } from '../../ui'
 import type { ProProps, Tool } from './contract'
 import { ExportSheet } from './ExportSheet'
 import { Filmstrip } from './Filmstrip'
@@ -22,6 +23,17 @@ import './viewer.css'
 type Batch = { photos: Photo[]; index: number; select: (index: number) => void }
 type Loaded = { photo: Photo; image: OpenPhoto; state: History }
 const Assistant = lazy(async () => ({ default: (await import('../assistant/Assistant')).Assistant }))
+const TOOL_TITLES: Record<Tool, string> = {
+  view: '',
+  brush: 'Brush: drag on the photo to paint the mask',
+  heal: 'Heal: click a blemish to remove it',
+  clone: 'Clone: click to copy a nearby patch',
+  object: 'Object: click an object to select it',
+  eyedropper: 'Picker: click the photo to sample a color',
+}
+function errText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 export function Viewer({ photos }: { photos: Photo[] }) {
   const [index, select] = useState(0)
@@ -99,6 +111,9 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const { source } = image
   const steps = history.steps.slice(0, history.cursor + 1)
   const edited = history.cursor > 0 && steps.at(-1)?.label !== 'Reset'
+  const undoHint = useShortcutHint('mod+z')
+  const redoHint = useShortcutHint('mod+shift+z')
+  const exportHint = useShortcutHint('mod+e')
 
   useEffect(() => {
     if (!ready || !isTauri()) return
@@ -224,7 +239,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
           void sidecarRecipe(photo).then(next => {
             if (currentHistory.current !== history) return notify('Edits changed. Load the sidecar again.')
             change(next, 'Load sidecar')
-          }, e => notify(String(e)))
+          }, e => notify(errText(e)))
           break
         case 'undo': undo(-1); break
         case 'redo': undo(1); break
@@ -239,7 +254,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
       }
     }
     function down(event: KeyboardEvent) {
-      if (exporting || event.defaultPrevented || (event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable], [role=slider], [role=tab]')) return
+      if (exporting || event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable], [role=slider], [role=tab]')) return
+      // Space belongs to a focused control (button, link, toggle); only the
+      // canvas and non-interactive surfaces hold-to-compare.
+      if (event.key === ' ' && target?.closest('button, a, [role=button]')) return
       const key = event.key.toLowerCase()
       const mod = event.metaKey || event.ctrlKey
       if (mod && isTauri()) return
@@ -280,27 +300,27 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   return (
     <main className="viewer editing">
       <div className="editbar tools">
-        <Button className="primary" onClick={enhance}><Wand2 />Enhance</Button>
-        <Button aria-label="Undo" title="Undo" disabled={!history.cursor} onClick={() => undo(-1)}><Undo2 /></Button>
-        <Button aria-label="Redo" title="Redo" disabled={steps.length === history.steps.length} onClick={() => undo(1)}><Redo2 /></Button>
-        <Button disabled={!edited} onClick={() => change(newRecipe(), 'Reset')}><RotateCcw />Reset</Button>
+        <Button variant="primary" onClick={enhance}><Wand2 aria-hidden="true" />Enhance</Button>
+        <Button aria-label="Undo" title={`Undo (${undoHint.text})`} aria-keyshortcuts={undoHint.ariaKeyshortcuts} disabled={!history.cursor} onClick={() => undo(-1)}><Undo2 aria-hidden="true" /></Button>
+        <Button aria-label="Redo" title={`Redo (${redoHint.text})`} aria-keyshortcuts={redoHint.ariaKeyshortcuts} disabled={steps.length === history.steps.length} onClick={() => undo(1)}><Redo2 aria-hidden="true" /></Button>
+        <Button disabled={!edited} onClick={() => change(newRecipe(), 'Reset')}><RotateCcw aria-hidden="true" />Reset</Button>
         <Button onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setCompare(true) }}
           onLostPointerCapture={() => setCompare(false)} onClick={e => { if (!e.detail) setCompare(!compare) }}
           aria-pressed={compare} title="Hold to compare (Space)">Compare</Button>
-        <Toggle pressed={split} onPressedChange={setSplit} aria-label="Split comparison"><Columns2 /></Toggle>
+        <Toggle pressed={split} onPressedChange={setSplit} aria-label="Split comparison" title="Split comparison"><Columns2 aria-hidden="true" /></Toggle>
         <Toggle className="ml-auto" pressed={assist} onPressedChange={v => {
           setAssist(v); setPro(false); setTool('view'); setPoint(null); setDraft(undefined)
         }}>Assistant</Toggle>
         <Toggle pressed={pro} onPressedChange={v => {
           setPro(v); setAssist(false); setTool('view'); setPoint(null); setDraft(undefined)
         }}>Pro</Toggle>
-        <Button className="primary" onClick={() => setExporting(true)}><Download />Export</Button>
+        <Button variant="primary" className="editbar-export" onClick={() => setExporting(true)} title={`Export (${exportHint.text})`} aria-keyshortcuts={exportHint.ariaKeyshortcuts}><Download aria-hidden="true" />Export</Button>
       </div>
       <div className="workspace">
         <section className="bench">
           <div className={`mat ${dark ? 'darkroom' : ''} ${zoom ? 'actual' : ''}`}>
             <canvas role="img" ref={canvas} aria-label={photo.name} data-tool={tool}
-              title={tool !== 'view' ? tool : recipe.look !== 'none' ? 'Drag sideways for strength, up or down for mood' : undefined}
+              title={tool !== 'view' ? TOOL_TITLES[tool] : recipe.look !== 'none' ? 'Drag sideways for strength, up or down for mood' : undefined}
               onDoubleClick={() => {
                 if (tool === 'view' && recipe.look !== 'none') change({ ...recipe, lookAmt: 70, lookMood: 0 }, 'Reset steering')
               }}
@@ -331,25 +351,27 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
                 } else if (drag) setDraft(undefined)
                 steering.current = null
               }} />
-            {compare && <span className="proof">Before</span>}
           </div>
-          {split && <input aria-label="Comparison divider" type="range" value={divider} onChange={e => setDivider(+e.target.value)} />}
+          {split && <input className="split-range" aria-label="Comparison divider" type="range" min={0} max={100} value={divider} onChange={e => setDivider(+e.target.value)} />}
           <div className="tools details">
             <span className="name truncate">{photo.name}</span>
-            <span role="status">{ready ? `${source.origW ?? source.w} × ${source.origH ?? source.h} ${image.label}` : 'Developing…'}</span>
+            <span role="status">{ready ? `${source.origW ?? source.w} × ${source.origH ?? source.h} ${image.label}`.trim() : 'Developing…'}</span>
             {edited && <span className="edited">Edited</span>}
-            <Button className="ml-auto" onClick={() => setZoom(!zoom)}>{zoom ? 'Fit' : '100%'}</Button>
-            <Toggle aria-label="Darkroom Mat" pressed={dark} onPressedChange={setDark}><Contrast /></Toggle>
-            {'path' in photo && <Button onClick={() => void writeSidecar(photo, history).then(() => notify('Sidecar saved'), e => notify(String(e)))}>Save sidecar</Button>}
+            <Button className="ml-auto" title={zoom ? 'Fit to window (⌘0)' : 'Actual pixels (⌘1)'} onClick={() => setZoom(!zoom)}>{zoom ? 'Fit' : '100%'}</Button>
+            <Toggle aria-label="Darkroom Mat" title="Darkroom mat (D)" pressed={dark} onPressedChange={setDark}><Contrast aria-hidden="true" /></Toggle>
+            {'path' in photo && <Button onClick={() => void writeSidecar(photo, history).then(() => notify('Sidecar saved'), e => notify(errText(e)))}>Save sidecar</Button>}
           </div>
           <Filmstrip photos={photos} index={index} select={select} rating={history.rating} flag={history.flag} rate={rate} notify={notify} />
-          {message && <div className="notice" aria-live="polite">{message}</div>}
-          {saveError && <div role="alert" className="notice">Could not save locally. Export a copy before closing.</div>}
-          {failed && <div role="alert" className="notice">{failed}<Button onClick={retry}>Retry</Button></div>}
+          <div className="notices">
+            {compare && <span className="proof">Before</span>}
+            <span className="notice" role="status" aria-live="polite">{message}</span>
+            {saveError && <span role="alert" className="notice">Could not save locally. Export a copy before closing.</span>}
+            {failed && <span role="alert" className="notice">{failed}<Button size="sm" variant="ghost" onClick={retry}>Retry</Button></span>}
+          </div>
         </section>
         <aside className="inspector" aria-label="Edit photo">
-          {image.cpu && <p>Basic preview: WebGL is unavailable.</p>}
-          {assist ? <Suspense fallback={<p>Opening assistant…</p>}>
+          {image.cpu && <div className="inspector-note"><Note>Basic preview: WebGL is unavailable.</Note></div>}
+          {assist ? <Suspense fallback={<div className="inspector-note"><Note>Opening assistant…</Note></div>}>
             <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={change} undo={() => undo(-1)}
               aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} />
           </Suspense> : pro ? <ProPanel {...controls} tool={tool} setTool={setTool} point={point} steps={steps}

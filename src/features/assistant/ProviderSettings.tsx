@@ -1,5 +1,4 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import {
   Select,
@@ -15,6 +14,7 @@ import {
 } from '@ui-sdk/react/select'
 import { Check, ChevronDown, Cloud, HardDrive } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Button } from '../../ui'
 import './provider.css'
 
 export type Provider = 'ollama' | 'studio' | 'mlx' | 'openai' | 'anthropic' | 'google'
@@ -201,7 +201,7 @@ export function ProviderSettings({
       <header className="prov-head">
         <div className="prov-heading">
           <span className="prov-icon" aria-hidden="true">
-            {local ? <HardDrive /> : <Cloud />}
+            {local ? <HardDrive aria-hidden="true" /> : <Cloud aria-hidden="true" />}
           </span>
           <h3 id={titleId}>AI provider</h3>
         </div>
@@ -252,7 +252,7 @@ export function ProviderSettings({
         <div className="prov-model-row">
           <Input
             id={modelId}
-            className="prov-input"
+            className="ui-input"
             value={model}
             disabled={locked}
             spellCheck={false}
@@ -264,7 +264,8 @@ export function ProviderSettings({
           {model !== info.model && (
             <Button
               type="button"
-              className="prov-btn prov-btn-small"
+              size="sm"
+              className="prov-btn-small"
               disabled={locked}
               aria-label={`Use default model for ${info.name}`}
               onClick={() => onChange(current, info.model)}
@@ -303,7 +304,7 @@ export function ProviderSettings({
             <Input
               id={keyId}
               ref={keyRef}
-              className="prov-input"
+              className="ui-input"
               type="password"
               name="provider-api-key"
               autoComplete="off"
@@ -318,7 +319,8 @@ export function ProviderSettings({
           <div className="prov-actions">
             <Button
               type="submit"
-              className="prov-btn prov-btn-primary"
+              variant="primary"
+              className="prov-btn-primary"
               disabled={locked || !desktop}
             >
               {busy === 'save' ? 'Saving…' : 'Save key'}

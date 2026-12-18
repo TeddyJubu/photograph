@@ -2,14 +2,28 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow, type Theme } from '@tauri-apps/api/window'
 import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { Moon, Sun } from 'lucide-react'
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 
 const key = 'photograph.theme'
+const THEME_COLORS: Record<Theme, string> = { light: '#eeede9', dark: '#111110' }
+
+function savedTheme(): Theme | null {
+  const saved = localStorage.getItem(key)
+  return saved === 'light' || saved === 'dark' ? saved : null
+}
 
 function initialTheme(): Theme {
-  const saved = localStorage.getItem(key)
-  if (saved === 'light' || saved === 'dark') return saved
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return savedTheme() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+}
+
+function syncThemeColor(theme: Theme) {
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.append(meta)
+  }
+  meta.content = THEME_COLORS[theme]
 }
 
 export function Appearance() {
@@ -18,10 +32,21 @@ export function Appearance() {
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
+    syncThemeColor(theme)
     if (isTauri()) {
       getCurrentWindow().setTheme(theme).then(() => setFailed(false), () => setFailed(true))
     }
   }, [theme])
+
+  // Follow the OS while the person has not picked a theme by hand.
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => {
+      if (!savedTheme()) setTheme(media.matches ? 'dark' : 'light')
+    }
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
 
   return (
     <>
@@ -35,8 +60,8 @@ export function Appearance() {
           }
         }}
       >
-        <SegmentedControlItem value="light" aria-label="Light" title="Light"><Sun /></SegmentedControlItem>
-        <SegmentedControlItem value="dark" aria-label="Dark" title="Dark"><Moon /></SegmentedControlItem>
+        <SegmentedControlItem value="light" aria-label="Light" title="Light"><Sun aria-hidden="true" /></SegmentedControlItem>
+        <SegmentedControlItem value="dark" aria-label="Dark" title="Dark"><Moon aria-hidden="true" /></SegmentedControlItem>
       </SegmentedControl>
     </>
   )

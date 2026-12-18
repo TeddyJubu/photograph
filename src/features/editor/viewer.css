@@ -1,32 +1,79 @@
-.opening { margin: auto; display: flex; gap: 1rem; color: var(--muted); }
-.editing { height: calc(100dvh - 60px); flex: none; }
+.editing { flex: 1; min-height: 0; }
 .editbar { border-block: 1px solid var(--wash); justify-content: flex-start; }
 .editbar .primary { background: var(--ink); color: var(--paper); padding-inline: 16px; }
 .editbar .primary:hover { background: var(--accent); color: var(--paper); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; flex: 1; min-height: 0; }
-.bench { min-height: 0; min-width: 0; position: relative; display: flex; flex-direction: column; }
-.inspector { min-width: 0; overflow: auto; border-left: 1px solid var(--wash); background: var(--glow); }
+.bench { min-height: 0; min-width: 0; position: relative; display: flex; flex-direction: column; overflow: hidden; }
+.inspector {
+  min-width: 0;
+  overflow: auto;
+  border-left: 1px solid var(--wash);
+  background: var(--glow);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scroll-padding-top: 56px;
+}
+.inspector-note { padding: 14px 16px; }
 .bench .mat { min-height: 0; overflow: auto; }
 .bench canvas { max-width: calc(100% - 36px); max-height: calc(100% - 36px); touch-action: none; }
 .bench canvas:not([data-tool="view"]) { cursor: crosshair; }
 .bench .actual canvas { position: static; max-width: none; max-height: none; }
-.bench .details { min-height: 44px; padding: 3px 12px; gap: 5px; font-size: 12px; }
+.bench .details { min-height: 44px; padding: 3px 12px; gap: 8px; font-size: 12px; }
 .bench .name { max-width: 24%; }
 .edited { color: var(--accent); font-weight: 600; }
-.proof, .notice { position: absolute; left: 16px; top: 14px; z-index: 2; background: var(--ink); color: var(--paper);
-  padding: 8px 13px; border-radius: 8px; font-size: 13px; max-width: min(410px, 90%); }
-.notice { pointer-events: none; }
-.notice button { pointer-events: auto; text-decoration: underline; }
+.split-range {
+  margin: 4px 16px;
+  width: calc(100% - 32px);
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+.notices {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(410px, 90%);
+  pointer-events: none;
+}
+.proof, .notice {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.notice:empty { display: none; }
+.notice button { pointer-events: auto; color: var(--paper); text-decoration: underline; }
 @media (max-width: 860px) {
   .workspace { grid-template-columns: minmax(0, 1fr) 286px; }
   .editbar { gap: 2px; padding-inline: 6px; font-size: 12px; }
   .editbar button { padding-inline: 6px; }
 }
 @media (max-width: 670px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 53% 47%; }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 54%) minmax(0, 46%); }
   .inspector { border-left: none; border-top: 1px solid var(--wash); }
-  .editbar { flex-wrap: nowrap; overflow: auto; min-height: 48px; }
+  .bench .mat { min-height: 120px; }
+  .bench .filmstrip { max-height: calc(100% - 164px); overflow-y: auto; overscroll-behavior: contain; }
+  .editbar {
+    flex-wrap: nowrap;
+    overflow: auto;
+    min-height: 48px;
+    padding-inline: 6px;
+    scrollbar-width: none;
+    scroll-padding-inline: 8px;
+  }
+  .editbar::-webkit-scrollbar { display: none; }
   .editbar button { flex-shrink: 0; }
-  .editing .details { flex-wrap: nowrap; overflow: auto; }
-  .app:has(.editing) header { padding-left: 8px; font-size: 12px; }
+  .editing .details { flex-wrap: nowrap; overflow: auto; scrollbar-width: none; }
+  .editing .details::-webkit-scrollbar { display: none; }
+  .app:has(.editing) > header { padding-left: 8px; font-size: 12px; }
+}
+@media (max-width: 670px) and (max-height: 640px) {
+  .workspace { grid-template-rows: minmax(0, 58%) minmax(0, 42%); }
 }

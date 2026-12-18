@@ -100,7 +100,7 @@ const sliders = {
 export type Sliders = typeof sliders
 
 export const FRAME_STYLES = [
-  ['none', 'None'], ['white', 'White'], ['black', 'Black'], ['color', 'Colour'], ['film', 'Strip'],
+  ['none', 'None'], ['white', 'White'], ['black', 'Black'], ['color', 'Color'], ['film', 'Strip'],
   ['instant', 'Instant'], ['rounded', 'Rounded'], ['ticket', 'Ticket'], ['scrap', 'Scrapbook'], ['gallery', 'Gallery'],
 ] as const
 export const FRAME_ASPECTS = ['fit', '1:1', '4:5', '9:16', '3:2'] as const
@@ -145,7 +145,7 @@ export function newAdj(): MaskAdj {
 
 const MASK_NAMES: Record<MaskType, string> = {
   brush: 'Brush', linear: 'Linear gradient', radial: 'Radial gradient',
-  sky: 'Sky', subject: 'Subject', lum: 'Luminance range', color: 'Colour range',
+  sky: 'Sky', subject: 'Subject', lum: 'Luminance range', color: 'Color range',
 }
 
 // Legacy index.html:2720-2731. Kept deterministic: callers may pass an id in extra.

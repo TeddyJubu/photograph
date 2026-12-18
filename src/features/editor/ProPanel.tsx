@@ -3,20 +3,18 @@
 // Every recipe edit is an immutable clone passed to `change`; brush strokes copy the
 // mask raster into a fresh Uint8Array; object selection and auto masks run on a
 // separate EngineSession so the parent's preview session is never touched.
-import { Button } from '@ui-sdk/react/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible'
 import { Input } from '@ui-sdk/react/input'
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
-import { Slider, SliderControl, SliderThumb, SliderTrack } from '@ui-sdk/react/slider'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { Toggle } from '@ui-sdk/react/toggle'
 import {
   Aperture, Bandage, Brush, ChevronDown, Circle, Cloud, Eraser, Eye, EyeOff, Fingerprint,
-  Focus, MousePointer2, MoveUpRight, Palette, Pipette, RotateCcw, Stamp, SunMedium, Target,
-  Trash2, UserRound, Wand2,
+  MousePointer2, MoveUpRight, Palette, Pipette, RotateCcw, Stamp, SunMedium, Target,
+  Trash2, TriangleAlert, UserRound, Wand2,
   type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { setMaskEdge } from '../../engine/analysis/refinement'
 import { EngineSession } from '../../engine/gl/engine'
 import { clamp, oklab, splineEval, toLin, toSRGB } from '../../engine/math/color'
@@ -27,6 +25,7 @@ import {
 } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import { cloneRecipe } from '../../engine/replay'
+import { Button, Chip, IconButton, Note, SectionTitle, Slider } from '../../ui'
 import type { ProProps, Tool } from './contract'
 import './pro.css'
 
@@ -43,7 +42,7 @@ const TOOLS: { id: Tool; name: string; icon: LucideIcon }[] = [
   { id: 'brush', name: 'Brush', icon: Brush },
   { id: 'heal', name: 'Heal', icon: Bandage },
   { id: 'clone', name: 'Clone', icon: Stamp },
-  { id: 'object', name: 'Object', icon: Focus },
+  { id: 'object', name: 'Object', icon: Target },
   { id: 'eyedropper', name: 'Picker', icon: Pipette },
 ]
 
@@ -55,7 +54,7 @@ const ADD_MASKS: { kind: AddKind; name: string; icon: LucideIcon; title: string 
   { kind: 'subject', name: 'Subject', icon: UserRound, title: 'Detect the subject' },
   { kind: 'skin', name: 'Skin', icon: Fingerprint, title: 'Skin tones, edges refined' },
   { kind: 'lum', name: 'Luma', icon: SunMedium, title: 'Luminance range' },
-  { kind: 'color', name: 'Colour', icon: Palette, title: 'Colour range' },
+  { kind: 'color', name: 'Color', icon: Palette, title: 'Color range' },
   { kind: 'object', name: 'Object', icon: Target, title: 'Click an object in the photo to select it' },
   { kind: 'background', name: 'Blur BG', icon: Aperture, title: 'Lens blur behind the subject' },
 ]
@@ -251,7 +250,7 @@ function maskCover(raster?: Uint8Array): number {
 function maskIcon(type: MaskType): ReactNode {
   const Icon = type === 'brush' ? Brush : type === 'linear' ? MoveUpRight : type === 'radial' ? Circle
     : type === 'sky' ? Cloud : type === 'subject' ? UserRound : type === 'lum' ? SunMedium : Palette
-  return <Icon />
+  return <Icon aria-hidden="true" />
 }
 
 function hslGrad(hue: number, mode: number): string {
@@ -270,63 +269,9 @@ function fmtNum(v: number, digits: number, bipolar: boolean): string {
   return (bipolar && x > 0 ? '+' : '') + x.toFixed(digits)
 }
 
-// ---------------------------------------------------------------------------
-// Slider row built on UI SDK Slider parts
-// ---------------------------------------------------------------------------
-
-type NumSliderProps = {
-  label: string
-  ariaLabel?: string
-  value: number
-  min: number
-  max: number
-  step?: number
-  def?: number
-  digits?: number
-  grad?: string
-  compact?: boolean
-  readout?: (v: number) => string
-  onPreview: (v: number) => void
-  onCommit: (v: number) => void
-}
-
-function NumSlider({ label, ariaLabel, value, min, max, step = 1, def, digits = 0, grad, compact, readout, onPreview, onCommit }: NumSliderProps) {
-  const [local, setLocal] = useState<number | null>(null)
-  const bipolar = min < 0 && max > 0
-  const shown = clamp(local ?? value, min, max)
-  const pct = (shown - min) / (max - min) * 100
-  const zero = bipolar ? -min / (max - min) * 100 : 0
-  const resetTo = def ?? (bipolar ? 0 : min)
-  const text = (v: number) => readout ? readout(v) : fmtNum(v, digits, bipolar)
-  const rounded = (v: number) => Math.round(v * 1e4) / 1e4
-  return (
-    <div className="pro-slider" data-compact={compact || undefined} data-bipolar={bipolar || undefined}
-      onDoubleClick={() => {
-        setLocal(null)
-        if (Math.abs(value - resetTo) > 1e-9) onCommit(rounded(resetTo))
-      }}>
-      <div className="pro-slider-head">
-        <span className="pro-slider-label">{compact ? '' : label}</span>
-        <output className="pro-slider-val">{text(shown)}</output>
-      </div>
-      <Slider
-        value={shown} min={min} max={max} step={step}
-        onValueChange={v => { const n = rounded(Number(v)); setLocal(n); onPreview(n) }}
-        onValueCommit={v => { const n = rounded(Number(v)); setLocal(null); onCommit(n) }}
-      >
-        <SliderControl className="pro-track-hit">
-          <SliderTrack className="pro-track" style={grad ? { background: grad } as CSSProperties : undefined}>
-            {!grad && <span className="pro-fill" style={bipolar
-              ? { left: `${Math.min(pct, zero)}%`, width: `${Math.abs(pct - zero)}%` }
-              : { left: 0, width: `${pct}%` }} />}
-            {bipolar && <span className="pro-detent" style={{ left: `${zero}%` }} />}
-            <SliderThumb aria-label={ariaLabel ?? label} className="pro-thumb" />
-          </SliderTrack>
-        </SliderControl>
-      </Slider>
-    </div>
-  )
-}
+// Readout formatter for the shared Slider: signed for bipolar ranges.
+const fmtFor = (min: number, max: number, digits = 0) => (v: number) => fmtNum(v, digits, min < 0 && max > 0)
+const fmtSigned = fmtFor(-100, 100)
 
 // ---------------------------------------------------------------------------
 // Mask preview thumbnail (raster or analytic, mirroring the shader weights)
@@ -499,8 +444,10 @@ function GradeWheel({ name, hue, sat, onDrag, onReset }: {
   return (
     <div className="pro-wheel">
       <canvas ref={ref} className="pro-wheel-cv" role="slider" tabIndex={0}
-        aria-label={`${name} tint wheel`} aria-valuetext={sat ? `hue ${hue}°, strength ${sat}` : 'neutral'}
-        title="Drag to tint, double-click to reset"
+        aria-label={`${name} tint wheel`} aria-orientation="horizontal"
+        aria-valuemin={0} aria-valuemax={360} aria-valuenow={hue}
+        aria-valuetext={sat ? `hue ${hue}°, strength ${sat} of 100` : 'neutral, no tint'}
+        title="Drag to tint, double-click to reset. Arrow left and right change hue, up and down change strength, Delete resets."
         onPointerDown={e => {
           if (e.button) return
           e.preventDefault()
@@ -525,9 +472,18 @@ function GradeWheel({ name, hue, sat, onDrag, onReset }: {
           if (v) onDrag(v[0], v[1], false)
         }}
         onPointerCancel={() => { if (!active.current) return; active.current = false; setLocal(null) }}
-        onKeyDown={e => {
-          const d = e.key === 'ArrowLeft' ? -5 : e.key === 'ArrowRight' ? 5 : 0
-          if (d) { e.preventDefault(); onDrag((hue + d + 360) % 360, sat || 20, false) }
+        onKeyDown={(e: ReactKeyboardEvent<HTMLCanvasElement>) => {
+          const step = e.shiftKey ? 15 : 5
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault()
+            onDrag((hue + (e.key === 'ArrowLeft' ? -step : step) + 360) % 360, sat || 20, false)
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            onDrag(hue, clamp(sat + (e.key === 'ArrowUp' ? step : -step), 0, 100), false)
+          } else if (e.key === 'Delete' || e.key === 'Backspace') {
+            e.preventDefault()
+            onReset()
+          }
         }}
       />
       <span className="pro-wheel-name">{name}</span>
@@ -673,8 +629,50 @@ function CurveEditor({ recipe, channel, histVersion, getHist, onPreview, onCommi
     return bd < 14 ? bi : -1
   }
 
+  const onKey = (e: ReactKeyboardEvent<HTMLCanvasElement>) => {
+    const n = pts.length
+    const fine = e.shiftKey ? 0.05 : 0.01
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      const dir = e.key === 'ArrowRight' ? 1 : -1
+      setSel(sel < 0 ? (dir > 0 ? 0 : n - 1) : clamp(sel + dir, 0, n - 1))
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (sel < 0 || !pts[sel]) { setSel(0); return }
+      const dy = e.key === 'ArrowUp' ? fine : -fine
+      const y = clamp(pts[sel][1] + dy, 0, 1)
+      onCommit(pts.map((q, k) => k === sel ? [q[0], Math.round(y * 1e4) / 1e4] as [number, number] : q) as Curve)
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (sel <= 0 || sel >= n - 1) return
+      e.preventDefault()
+      onCommit(pts.filter((_, k) => k !== sel) as Curve)
+      setSel(sel - 1)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (n >= 12) return
+      let gi = 0, gap = -1
+      for (let k = 0; k < n - 1; k++) {
+        const g = pts[k + 1][0] - pts[k][0]
+        if (g > gap) { gap = g; gi = k }
+      }
+      const x = (pts[gi][0] + pts[gi + 1][0]) / 2
+      const y = clamp(splineEval(pts)(x), 0, 1)
+      const next = pts.slice() as Curve
+      next.splice(gi + 1, 0, [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4])
+      setSel(gi + 1)
+      onCommit(next)
+    }
+  }
+  const instructions = 'Arrow left and right select a point, up and down move it (Shift for larger steps), Enter adds a point, Delete removes the selected point. Pointer: click to add, drag to shape, double-click a point to remove it.'
+  const status = sel >= 0 && pts[sel]
+    ? `Point ${sel + 1} of ${pts.length}: input ${Math.round(pts[sel][0] * 100)}%, output ${Math.round(pts[sel][1] * 100)}%`
+    : ''
+
   return (
-    <canvas ref={ref} className="pro-curve" role="application" aria-label={`Tone curve, ${CURVE_NAMES[channel]} channel`}
+    <>
+    <canvas ref={ref} className="pro-curve" role="application" tabIndex={0}
+      aria-label={`Tone curve, ${CURVE_NAMES[channel]} channel. ${instructions}`} title={instructions}
+      onKeyDown={onKey}
       onPointerDown={e => {
         if (e.button) return
         e.preventDefault()
@@ -736,6 +734,8 @@ function CurveEditor({ recipe, channel, histVersion, getHist, onPreview, onCommi
       }}
       onPointerCancel={() => { drag.current = null; setLocal(null) }}
     />
+    <span className="pro-sr" role="status" aria-live="polite">{status}</span>
+    </>
   )
 }
 
@@ -863,7 +863,7 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
     if (next === 'clone') return 'Click to clone from a nearby source. Click a spot again to remove it.'
     if (next === 'object') return 'Click an object in the photo to select it.'
     if (next === 'eyedropper') return selected?.type === 'color'
-      ? 'Click the colour in the photo to select it.'
+      ? 'Click the color in the photo to select it.'
       : 'Click something that should be neutral grey.'
     return ''
   }
@@ -924,7 +924,7 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
       emit(next, 'Add mask: ' + mask.name)
       setSel(next.masks.length - 1)
       notify(kind === 'color'
-        ? `${mask.name} added — use the eyedropper to pick its colour.`
+        ? `${mask.name} added — use the eyedropper to pick its color.`
         : `${mask.name} added`)
       return
     }
@@ -1084,8 +1084,8 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
     if (!c) return
     if (selected?.type === 'color') {
       const lab = oklab(toLin(c[0] / 255), toLin(c[1] / 255), toLin(c[2] / 255))
-      patchMask(m => { m.lab = [lab[0], lab[1], lab[2]] }, 'Colour range picked')
-      notify(`Colour range picked for ${selected.name}`)
+      patchMask(m => { m.lab = [lab[0], lab[1], lab[2]] }, 'Color range picked')
+      notify(`Color range picked for ${selected.name}`)
     } else {
       const [t, ti] = wbFromColor(c[0], c[1], c[2])
       patch(r => { r.temp = t; r.tint = ti }, 'White balance from picked neutral')
@@ -1258,14 +1258,14 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
     const arr = selected[field] ?? (field === 'r' ? [0.3, 0.3] : field === 'c' ? [0.5, 0.5] : field === 'p1' ? [0.5, 0.55] : [0.5, 0.2])
     const readout = percent ? (v: number) => `${Math.round(v * 100)}%` : undefined
     return (
-      <NumSlider key={`${field}${axis}`} label={label} value={arr[axis]} min={min} max={max} step={step} digits={2} readout={readout}
+      <Slider key={`${field}${axis}`} label={label} value={arr[axis]} min={min} max={max} step={step} format={readout ?? fmtFor(min, max, 2)}
         onPreview={v => patchMask(m => setVec(m, field, axis, v), label, true)}
         onCommit={v => patchMask(m => setVec(m, field, axis, v), label)} />
     )
   }
 
   const maskNum = (key: 'opacity' | 'feather' | 'rot' | 'lo' | 'hi' | 'smooth' | 'tol' | 'edgeShift' | 'edgeFeather', label: string, value: number, min: number, max: number, def: number) => (
-    <NumSlider key={key} label={label} value={value} min={min} max={max} def={def}
+    <Slider key={key} label={label} value={value} min={min} max={max} defaultValue={def} format={fmtFor(min, max)}
       onPreview={v => patchMask(m => { m[key] = v }, `${selected?.name ?? 'Mask'} ${label.toLowerCase()}`, true)}
       onCommit={v => patchMask(m => { m[key] = v }, `${selected?.name ?? 'Mask'} ${label.toLowerCase()}`)} />
   )
@@ -1277,22 +1277,21 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
       return (
         <div className="pro-context">
           <div className="pro-context-head">
-            <Brush /><span>Brush</span>
+            <Brush aria-hidden="true" /><span>Brush</span>
             <span className="pro-spacer" />
-            <button type="button" className="pro-chip" aria-pressed={brush.erase} data-on={brush.erase || undefined}
-              onClick={() => setBrush(b => ({ ...b, erase: !b.erase }))}>
-              <Eraser />{brush.erase ? 'Erasing' : 'Erase'}
-            </button>
+            <Chip pressed={brush.erase} onPressedChange={on => setBrush(b => ({ ...b, erase: on }))}>
+              <Eraser aria-hidden="true" />{brush.erase ? 'Erasing' : 'Erase'}
+            </Chip>
           </div>
-          <NumSlider label="Size" value={brush.size} min={1} max={60} def={12}
+          <Slider label="Size" value={brush.size} min={1} max={60} defaultValue={12}
             onPreview={v => setBrush(b => ({ ...b, size: v }))} onCommit={v => setBrush(b => ({ ...b, size: v }))} />
-          <NumSlider label="Feather" value={brush.feather} min={0} max={100} def={60}
+          <Slider label="Feather" value={brush.feather} min={0} max={100} defaultValue={60}
             onPreview={v => setBrush(b => ({ ...b, feather: v }))} onCommit={v => setBrush(b => ({ ...b, feather: v }))} />
-          <NumSlider label="Flow" value={brush.flow} min={5} max={100} def={70}
+          <Slider label="Flow" value={brush.flow} min={5} max={100} defaultValue={70}
             onPreview={v => setBrush(b => ({ ...b, flow: v }))} onCommit={v => setBrush(b => ({ ...b, flow: v }))} />
-          <p className="pro-note">{brush.erase
+          <Note>{brush.erase
             ? 'Drag on the photo to erase from the selected brush mask.'
-            : 'Drag on the photo to paint the selected brush mask.'}</p>
+            : 'Drag on the photo to paint the selected brush mask.'}</Note>
         </div>
       )
     }
@@ -1301,9 +1300,9 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
       return (
         <div className="pro-context">
           <div className="pro-context-head">
-            <Bandage /><span>Retouch</span>
+            {mode === 'clone' ? <Stamp aria-hidden="true" /> : <Bandage aria-hidden="true" />}<span>Retouch</span>
             <span className="pro-spacer" />
-            <span className="pro-count">{spots.length}/{MAX_SPOTS}</span>
+            <span className="ui-count">{spots.length}/{MAX_SPOTS}</span>
           </div>
           <SegmentedControl value={mode} aria-label="Retouch mode"
             onValueChange={v => { if (v === 'heal' || v === 'clone') setTool(v) }}>
@@ -1311,32 +1310,32 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
             <SegmentedControlItem value="heal">Heal</SegmentedControlItem>
             <SegmentedControlItem value="clone">Clone</SegmentedControlItem>
           </SegmentedControl>
-          <NumSlider label="Spot size" value={healSize} min={0.6} max={8} step={0.1} digits={1} def={2.2}
+          <Slider label="Spot size" value={healSize} min={0.6} max={8} step={0.1} format={fmtFor(0.6, 8, 1)} defaultValue={2.2}
             onPreview={v => setHealSize(v)} onCommit={v => setHealSize(v)} />
           {spots.length > 0 && (
-            <Button className="pro-btn" onClick={() => { patch(r => { r.spots = [] }, 'Heal spots cleared'); notify('Heal spots cleared') }}>
+            <Button size="sm" onClick={() => { patch(r => { r.spots = [] }, 'Heal spots cleared'); notify('Heal spots cleared') }}>
               Clear all spots
             </Button>
           )}
-          <p className="pro-note">Click a blemish to {mode} it; click a spot again to remove it.</p>
+          <Note>Click a blemish to {mode} it; click a spot again to remove it.</Note>
         </div>
       )
     }
     if (tool === 'object') {
       return (
         <div className="pro-context">
-          <div className="pro-context-head"><Focus /><span>Select object</span></div>
-          <p className="pro-note">Click an object in the photo: the selection grows out to its edges and is refined.</p>
+          <div className="pro-context-head"><Target aria-hidden="true" /><span>Select object</span></div>
+          <Note>Click an object in the photo: the selection grows out to its edges and is refined.</Note>
         </div>
       )
     }
     if (tool === 'eyedropper') {
       return (
         <div className="pro-context">
-          <div className="pro-context-head"><Pipette /><span>Eyedropper</span></div>
-          <p className="pro-note">{selected?.type === 'color'
-            ? `Click the colour in the photo to select it for “${selected.name}”.`
-            : 'Click something that should be neutral grey to set white balance.'}</p>
+          <div className="pro-context-head"><Pipette aria-hidden="true" /><span>Picker</span></div>
+          <Note>{selected?.type === 'color'
+            ? `Click the color in the photo to select it for “${selected.name}”.`
+            : 'Click something that should be neutral grey to set white balance.'}</Note>
         </div>
       )
     }
@@ -1357,15 +1356,15 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
         <div className="pro-editor-head">
           <span className="pro-row-ic">{maskIcon(m.type)}</span>
           <span className="pro-editor-name">{m.name}</span>
-          <button type="button" className="pro-chip" aria-pressed={m.invert} data-on={m.invert || undefined}
-            onClick={() => patchMask(x => { x.invert = !x.invert }, `${name} ${m.invert ? 'not inverted' : 'inverted'}`)}>
+          <Chip pressed={!!m.invert}
+            onPressedChange={() => patchMask(x => { x.invert = !x.invert }, `${name} ${m.invert ? 'not inverted' : 'inverted'}`)}>
             Invert
-          </button>
+          </Chip>
         </div>
         <MaskPreview mask={m} aspect={aspect} />
         {cur > 0 && (
-          <div className="pro-field">
-            <span className="pro-field-label">Combine with the mask above</span>
+          <div className="ui-field">
+            <span className="ui-field-label">Combine with the mask above</span>
             <SegmentedControl value={m.op ?? 'new'} aria-label="Combine mask"
               onValueChange={v => {
                 const op = v as 'new' | MaskOp | null
@@ -1384,12 +1383,13 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
         {m.type === 'brush' && (
           <>
             <div className="pro-chips">
-              <button type="button" className="pro-chip" aria-pressed={tool === 'brush'} data-on={tool === 'brush' || undefined}
-                onClick={() => activateTool('brush')}><Brush />Paint</button>
+              <Chip pressed={tool === 'brush'} onPressedChange={() => activateTool('brush')}>
+                <Brush aria-hidden="true" />Paint
+              </Chip>
               {hasRaster && (
-                <button type="button" className="pro-chip" onClick={refineEdge} title="Snap the edge to the picture">
-                  <Wand2 />Refine edge
-                </button>
+                <Button size="sm" variant="ghost" onClick={refineEdge} title="Snap the edge to the picture">
+                  <Wand2 aria-hidden="true" />Refine edge
+                </Button>
               )}
             </div>
             {hasRaster && (
@@ -1398,13 +1398,13 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
                 {maskNum('edgeShift', 'Shift edge', m.edgeShift ?? 0, -50, 50, 0)}
               </>
             )}
-            {!hasRaster && <p className="pro-note">Switch to the Brush tool above to paint this mask.</p>}
+            {!hasRaster && <Note>Switch to the Brush tool above to paint this mask.</Note>}
           </>
         )}
 
         {m.type === 'linear' && (
           <>
-            <p className="pro-note">Fully applied before the first point, fading to nothing at the second.</p>
+            <Note>Fully applied before the first point, fading to nothing at the second.</Note>
             {vecSlider('p0', 0, 'Start X', 0, 1, 0.005, true)}
             {vecSlider('p0', 1, 'Start Y', 0, 1, 0.005, true)}
             {vecSlider('p1', 0, 'End X', 0, 1, 0.005, true)}
@@ -1428,17 +1428,18 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
             {maskNum('lo', 'From', m.lo ?? 60, 0, 100, 60)}
             {maskNum('hi', 'To', m.hi ?? 100, 0, 100, 100)}
             {maskNum('smooth', 'Smoothness', m.smooth ?? 30, 0, 100, 30)}
-            <p className="pro-note">Selects tones between From and To on the luminance ramp.</p>
+            <Note>Selects tones between From and To on the luminance ramp.</Note>
           </>
         )}
 
         {m.type === 'color' && (
           <>
             <div className="pro-picked">
-              <span className="pro-swatch" style={{ background: labCss(m.lab ?? [0.6, 0, 0]) }} />
-              <span className="pro-picked-text">Range centre colour</span>
-              <button type="button" className="pro-chip" aria-pressed={tool === 'eyedropper'} data-on={tool === 'eyedropper' || undefined}
-                onClick={() => activateTool('eyedropper')}><Pipette />Pick</button>
+              <span className="pro-swatch" aria-hidden="true" style={{ background: labCss(m.lab ?? [0.6, 0, 0]) }} />
+              <span className="pro-picked-text">Range center color</span>
+              <Chip pressed={tool === 'eyedropper'} onPressedChange={() => activateTool('eyedropper')}>
+                <Pipette aria-hidden="true" />Pick
+              </Chip>
             </div>
             {maskNum('tol', 'Tolerance', m.tol ?? 30, 1, 100, 30)}
           </>
@@ -1447,9 +1448,9 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
         {(m.type === 'sky' || m.type === 'subject') && (
           <>
             <div className="pro-chips">
-              <button type="button" className="pro-chip" onClick={recomputeMask}><RotateCcw />Recompute</button>
+              <Button size="sm" variant="ghost" onClick={recomputeMask}><RotateCcw aria-hidden="true" />Recompute</Button>
             </div>
-            <NumSlider label="Edge feather" value={m.feather ?? 15} min={0} max={100} def={15}
+            <Slider label="Edge feather" value={m.feather ?? 15} min={0} max={100} defaultValue={15}
               onPreview={v => patchMask(x => { x.feather = v }, `${name} edge feather`, true)}
               onCommit={v => {
                 const kind = m.type as 'sky' | 'subject'
@@ -1477,12 +1478,12 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
             <CollapsibleTrigger className="pro-fold-trigger">
               <span>Adjust inside the mask</span>
               <span className="pro-fold-meta">{adjCount ? `${adjCount} active` : ''}</span>
-              <ChevronDown />
+              <ChevronDown aria-hidden="true" />
             </CollapsibleTrigger>
             <CollapsiblePanel className="pro-fold-panel">
               {ADJ.map(a => (
-                <NumSlider key={a.key} label={a.label} value={m.adj[a.key] ?? 0} min={a.min} max={a.max}
-                  step={a.step ?? 1} digits={a.digits ?? 0} def={0}
+                <Slider key={a.key} label={a.label} value={m.adj[a.key] ?? 0} min={a.min} max={a.max}
+                  step={a.step ?? 1} format={fmtFor(a.min, a.max, a.digits ?? 0)} defaultValue={0}
                   onPreview={v => patchMask(x => { x.adj[a.key] = v }, `Mask ${a.label.toLowerCase()}`, true)}
                   onCommit={v => patchMask(x => { x.adj[a.key] = v }, `Mask ${a.label.toLowerCase()}`)} />
               ))}
@@ -1490,9 +1491,9 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
           </Collapsible>
         )}
         {combined && (
-          <p className="pro-note">
+          <Note>
             This shape {OP_NAMES[m.op as MaskOp]} the mask above; its own adjustments stay off.
-          </p>
+          </Note>
         )}
       </div>
     )
@@ -1501,21 +1502,18 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
   function renderMasksTab() {
     return (
       <div className="pro-section">
-        <div className="pro-title">
-          <h3>Masks</h3>
-          <span className="pro-count">{count}/{MAX_MASKS}</span>
-        </div>
+        <SectionTitle aside={<span className="ui-count">{count}/{MAX_MASKS}</span>}>Masks</SectionTitle>
         <div className="pro-add" role="group" aria-label="Add a mask">
           {ADD_MASKS.map(item => (
             <button key={item.kind} type="button" className="pro-add-btn" title={item.title}
               data-active={item.kind === 'object' && tool === 'object' || undefined}
               onClick={() => addMaskOf(item.kind)}>
-              <item.icon /><span>{item.name}</span>
+              <item.icon aria-hidden="true" /><span>{item.name}</span>
             </button>
           ))}
         </div>
         {count === 0 && (
-          <p className="pro-note">A mask limits adjustments to part of the photo. Sky, Subject and Skin are worked out from the picture on this device.</p>
+          <Note>A mask limits adjustments to part of the photo. Sky, Subject and Skin are worked out from the picture on this device.</Note>
         )}
         {count > 0 && (
           <div className="pro-list" role="list" aria-label="Masks">
@@ -1526,21 +1524,21 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
                   <span className="pro-row-name">{i > 0 && m.op ? OP_PREFIX[m.op] : ''}{m.name}</span>
                   {!m.on && <span className="pro-row-off">off</span>}
                 </button>
-                <button type="button" className="pro-icon-btn" aria-label={m.on ? `Hide ${m.name}` : `Show ${m.name}`}
+                <IconButton aria-label={m.on ? `Hide ${m.name}` : `Show ${m.name}`}
                   title={m.on ? 'Hide mask' : 'Show mask'}
-                  onClick={() => patchMask(x => { x.on = !x.on }, `${m.name} ${m.on ? 'off' : 'on'}`)}>
-                  {m.on ? <Eye /> : <EyeOff />}
-                </button>
-                <button type="button" className="pro-icon-btn" aria-label={`Delete ${m.name}`} title="Delete mask"
+                  onClick={() => patch(r => { const target = r.masks[i]; if (target) target.on = !target.on }, `${m.name} ${m.on ? 'off' : 'on'}`)}>
+                  {m.on ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+                </IconButton>
+                <IconButton aria-label={`Delete ${m.name}`} title="Delete mask"
                   onClick={() => deleteMask(i)}>
-                  <Trash2 />
-                </button>
+                  <Trash2 aria-hidden="true" />
+                </IconButton>
               </div>
             ))}
           </div>
         )}
         {renderMaskEditor()}
-        {!selected && count > 0 && <p className="pro-note">Pick a mask to adjust it, or add another.</p>}
+        {!selected && count > 0 && <Note>Pick a mask to adjust it, or add another.</Note>}
       </div>
     )
   }
@@ -1551,14 +1549,13 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
     return (
       <div className="pro-section pro-stack">
         <div className="pro-section">
-          <div className="pro-title">
-            <h3>Colour mixer</h3>
-            <button type="button" className="pro-link" onClick={() => {
-              patch(r => { r.hsl = Array.from({ length: 8 }, () => [0, 0, 0] as [number, number, number]) }, 'Colour mixer reset')
-              notify('Colour mixer reset')
-            }}>Reset</button>
-          </div>
-          <SegmentedControl value={String(hslMode)} aria-label="Colour mixer channel"
+          <SectionTitle aside={
+            <Button size="sm" variant="ghost" onClick={() => {
+              patch(r => { r.hsl = Array.from({ length: 8 }, () => [0, 0, 0] as [number, number, number]) }, 'Color mixer reset')
+              notify('Color mixer reset')
+            }}>Reset</Button>
+          }>Color mixer</SectionTitle>
+          <SegmentedControl value={String(hslMode)} aria-label="Color mixer channel"
             onValueChange={v => { if (v != null) setHslMode(Number(v)) }}>
             <SegmentedControlIndicator />
             <SegmentedControlItem value="0">Hue</SegmentedControlItem>
@@ -1566,21 +1563,20 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
             <SegmentedControlItem value="2">Luminance</SegmentedControlItem>
           </SegmentedControl>
           {BANDS.map(([band, hue], i) => (
-            <NumSlider key={band} label={band} value={recipe.hsl[i]?.[hslMode] ?? 0} min={-100} max={100}
-              grad={hslGrad(hue, hslMode)}
+            <Slider key={band} label={band} value={recipe.hsl[i]?.[hslMode] ?? 0} min={-100} max={100}
+              gradient={hslGrad(hue, hslMode)} format={fmtSigned}
               onPreview={v => patch(r => { r.hsl[i][hslMode] = v }, `${band} ${HSL_MODES[hslMode]}`, true)}
               onCommit={v => patch(r => { r.hsl[i][hslMode] = v }, `${band} ${HSL_MODES[hslMode]}`)} />
           ))}
         </div>
 
         <div className="pro-section">
-          <div className="pro-title">
-            <h3>Colour grading</h3>
-            <button type="button" className="pro-link" onClick={() => {
-              patch(r => { r.grade = { sh: [0, 0, 0], mid: [0, 0, 0], hi: [0, 0, 0], blend: 50, balance: 0 } }, 'Colour grading reset')
-              notify('Colour grading reset')
-            }}>Reset</button>
-          </div>
+          <SectionTitle aside={
+            <Button size="sm" variant="ghost" onClick={() => {
+              patch(r => { r.grade = { sh: [0, 0, 0], mid: [0, 0, 0], hi: [0, 0, 0], blend: 50, balance: 0 } }, 'Color grading reset')
+              notify('Color grading reset')
+            }}>Reset</Button>
+          }>Color grading</SectionTitle>
           <div className="pro-wheels">
             {ZONES.map(([z, name]) => (
               <div className="pro-wheel-col" key={z}>
@@ -1590,17 +1586,17 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
                     patch(r => { r.grade[z] = [0, 0, r.grade[z][2]] }, `${name} tint reset`)
                     notify(`${name} tint reset`)
                   }} />
-                <NumSlider compact label="Lum" ariaLabel={`${name} luminance`} value={recipe.grade[z][2]} min={-100} max={100} def={0}
+                <Slider compact label="Lum" ariaLabel={`${name} luminance`} value={recipe.grade[z][2]} min={-100} max={100} defaultValue={0} format={fmtSigned}
                   onPreview={v => patch(r => { r.grade[z] = [r.grade[z][0], r.grade[z][1], v] }, `${name} luminance`, true)}
                   onCommit={v => patch(r => { r.grade[z] = [r.grade[z][0], r.grade[z][1], v] }, `${name} luminance`)} />
               </div>
             ))}
           </div>
-          <p className="pro-note">Drag a wheel toward a hue to tint that tonal zone; double-click a wheel to reset it.</p>
-          <NumSlider label="Blending" value={recipe.grade.blend} min={0} max={100} def={50}
+          <Note>Drag a wheel toward a hue to tint that tonal zone; double-click a wheel to reset it.</Note>
+          <Slider label="Blending" value={recipe.grade.blend} min={0} max={100} defaultValue={50}
             onPreview={v => patch(r => { r.grade.blend = v }, 'Grading blending', true)}
             onCommit={v => patch(r => { r.grade.blend = v }, 'Grading blending')} />
-          <NumSlider label="Balance" value={recipe.grade.balance} min={-100} max={100} def={0}
+          <Slider label="Balance" value={recipe.grade.balance} min={-100} max={100} defaultValue={0} format={fmtSigned}
             onPreview={v => patch(r => { r.grade.balance = v }, 'Grading balance', true)}
             onCommit={v => patch(r => { r.grade.balance = v }, 'Grading balance')} />
         </div>
@@ -1612,16 +1608,14 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
 
   function renderCurveTab() {
     const ch = curveCh
-    const curve = recipe.curve[ch] ?? [[0, 0], [1, 1]]
     return (
       <div className="pro-section">
-        <div className="pro-title">
-          <h3>Tone curve</h3>
-          <button type="button" className="pro-link" onClick={() => {
+        <SectionTitle aside={
+            <Button size="sm" variant="ghost" onClick={() => {
             patch(r => { r.curve[ch] = [[0, 0], [1, 1]] }, `Tone curve ${CURVE_NAMES[ch]} reset`)
             notify(`${CURVE_NAMES[ch]} curve reset`)
-          }}>Reset {CURVE_NAMES[ch]}</button>
-        </div>
+          }}>Reset {CURVE_NAMES[ch]}</Button>
+          }>Tone curve</SectionTitle>
         <SegmentedControl value={ch} aria-label="Curve channel"
           onValueChange={v => { if (v === 'rgb' || v === 'r' || v === 'g' || v === 'b') setCurveCh(v) }}>
           <SegmentedControlIndicator />
@@ -1633,21 +1627,21 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
         <CurveEditor recipe={recipe} channel={ch} histVersion={scopeV} getHist={getLumHist}
           onPreview={pts => patch(r => { r.curve[ch] = pts }, `Tone curve ${CURVE_NAMES[ch]}`, true)}
           onCommit={pts => patch(r => { r.curve[ch] = pts }, `Tone curve ${CURVE_NAMES[ch]}`)} />
-        <p className="pro-note">Click to add a point, drag to shape, double-click a point to remove it. The curve keeps the original frame’s luminance histogram behind it.</p>
+        <Note>Click to add a point, drag to shape, double-click a point to remove it. The curve keeps the edit’s luminance histogram behind it.</Note>
         <Collapsible className="pro-fold">
           <CollapsibleTrigger className="pro-fold-trigger">
             <span>Parametric curve</span>
-            <span className="pro-fold-meta">{isIdentityCurve(curve) ? '' : 'custom'}</span>
-            <ChevronDown />
+            <span className="pro-fold-meta">{PARAM_SLIDERS.some(([key]) => recipe[key] !== 0) || SPLIT_SLIDERS.some(([key, , , , def]) => recipe[key] !== def) ? 'custom' : ''}</span>
+            <ChevronDown aria-hidden="true" />
           </CollapsibleTrigger>
           <CollapsiblePanel className="pro-fold-panel">
             {PARAM_SLIDERS.map(([key, label]) => (
-              <NumSlider key={key} label={label} value={recipe[key]} min={-100} max={100} def={0}
+              <Slider key={key} label={label} value={recipe[key]} min={-100} max={100} defaultValue={0} format={fmtSigned}
                 onPreview={v => patch(r => { r[key] = v }, `Curve ${label.toLowerCase()}`, true)}
                 onCommit={v => patch(r => { r[key] = v }, `Curve ${label.toLowerCase()}`)} />
             ))}
             {SPLIT_SLIDERS.map(([key, label, min, max, def]) => (
-              <NumSlider key={key} label={label} value={recipe[key]} min={min} max={max} def={def}
+              <Slider key={key} label={label} value={recipe[key]} min={min} max={max} defaultValue={def}
                 onPreview={v => patch(r => { r[key] = v }, `Curve ${label.toLowerCase()}`, true)}
                 onCommit={v => patch(r => { r[key] = v }, `Curve ${label.toLowerCase()}`)} />
             ))}
@@ -1663,49 +1657,46 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
     return (
       <div className="pro-section pro-stack">
         <div className="pro-section">
-          <div className="pro-title">
-            <h3>History</h3>
-            <span className="pro-count">{steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
-          </div>
+          <SectionTitle aside={<span className="ui-count">{steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>}>History</SectionTitle>
           <div className="pro-list pro-scroll" role="list" aria-label="Edit history">
             {steps.map((step, i) => ({ step, i })).reverse().map(({ step, i }) => (
-              <button key={i} type="button" role="listitem" className="pro-list-row"
-                data-current={i === steps.length - 1 || undefined}
-                disabled={i === steps.length - 1}
-                onClick={() => restoreStep(i)}>
-                <span className="pro-list-nm">{step.label}</span>
-                <span className="pro-list-idx">{i}</span>
-              </button>
+              <div key={i} role="listitem">
+                <button type="button" className="pro-list-row"
+                  data-current={i === steps.length - 1 || undefined}
+                  aria-current={i === steps.length - 1 ? 'step' : undefined}
+                  disabled={i === steps.length - 1}
+                  onClick={() => restoreStep(i)}>
+                  <span className="pro-list-nm">{step.label}</span>
+                  <span className="pro-list-idx">{i}</span>
+                </button>
+              </div>
             ))}
           </div>
-          <p className="pro-note">Pick an earlier step to bring that state back as a new step. Undo and Redo live in the top bar.</p>
+          <Note>Pick an earlier step to bring that state back as a new step. Undo and Redo live in the top bar.</Note>
         </div>
 
         <div className="pro-section">
-          <div className="pro-title">
-            <h3>Snapshots</h3>
-            <span className="pro-count">{snaps.length}</span>
-          </div>
-          <div className="pro-inline">
-            <Input className="pro-input" value={snapName} onValueChange={v => setSnapName(v)}
+          <SectionTitle aside={<span className="ui-count">{snaps.length}</span>}>Snapshots</SectionTitle>
+          <div className="ui-field-row">
+            <Input className="ui-input" value={snapName} onValueChange={v => setSnapName(v)}
               placeholder="Name this state" maxLength={40} aria-label="Snapshot name"
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); takeSnapshot() } }} />
-            <Button className="pro-btn pro-btn-primary" onClick={takeSnapshot}>Take</Button>
+            <Button variant="primary" onClick={takeSnapshot}>Take</Button>
           </div>
           {snaps.length === 0
-            ? <p className="pro-note">No snapshots of this photo yet. A snapshot keeps the whole edit, masks included, so you can compare versions.</p>
+            ? <Note>No snapshots of this photo yet. A snapshot keeps the whole edit, masks included, so you can compare versions.</Note>
             : (
               <div className="pro-list pro-scroll" role="list" aria-label="Snapshots">
                 {snaps.map((snap, i) => (
                   <div key={i} className="pro-row" role="listitem">
                     <button type="button" className="pro-row-main" onClick={() => restoreSnapshot(snap)} title="Restore this snapshot">
-                      <span className="pro-row-ic"><RotateCcw /></span>
+                      <span className="pro-row-ic"><RotateCcw aria-hidden="true" /></span>
                       <span className="pro-row-name">{snap.name}</span>
                     </button>
-                    <button type="button" className="pro-icon-btn" aria-label={`Delete snapshot ${snap.name}`} title="Delete snapshot"
+                    <IconButton aria-label={`Delete snapshot ${snap.name}`} title="Delete snapshot"
                       onClick={() => deleteSnapshot(i)}>
-                      <Trash2 />
-                    </button>
+                      <Trash2 aria-hidden="true" />
+                    </IconButton>
                   </div>
                 ))}
               </div>
@@ -1716,12 +1707,12 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
   }
 
   return (
-    <div className="pro-panel">
+    <div className="pro-panel ui-panel">
       <div className="pro-tools" role="group" aria-label="Pro tools">
         {TOOLS.map(t => (
           <Toggle key={t.id} className="pro-tool" pressed={tool === t.id} aria-label={t.name} title={t.name}
             onPressedChange={pressed => { if (pressed) activateTool(t.id); else setTool('view') }}>
-            <t.icon /><span>{t.name}</span>
+            <t.icon aria-hidden="true" /><span>{t.name}</span>
           </Toggle>
         ))}
       </div>
@@ -1732,16 +1723,22 @@ export function ProPanel({ image, recipe, change, notify, tool, setTool, point, 
         <canvas ref={histRef} className="pro-hist" role="img"
           aria-label={image.cpu ? 'Histogram of the source photo' : 'RGB and luminance histogram of the edit'} />
         <div className="pro-scope-foot">
-          <span data-hot={clip.sh || undefined} title="More than 0.2% of pixels are clipped black">Shadows</span>
+          <span className="pro-clip" data-hot={clip.sh || undefined} title="More than 0.2% of pixels are clipped black">
+            Shadows
+            {clip.sh && <><TriangleAlert aria-hidden="true" /><span className="pro-sr"> (clipped)</span></>}
+          </span>
           <span className="pro-scope-mid">{image.cpu ? 'Source histogram' : 'Histogram'}</span>
-          <span data-hot={clip.hi || undefined} title="More than 0.2% of pixels are clipped white">Highlights</span>
+          <span className="pro-clip" data-hot={clip.hi || undefined} title="More than 0.2% of pixels are clipped white">
+            Highlights
+            {clip.hi && <><TriangleAlert aria-hidden="true" /><span className="pro-sr"> (clipped)</span></>}
+          </span>
         </div>
       </section>
 
       <Tabs className="pro-tabs" value={tab} onValueChange={v => { if (v === 'masks' || v === 'colour' || v === 'curve' || v === 'history') setTab(v) }}>
         <TabsList aria-label="Pro panels">
           <TabsTab value="masks">Masks</TabsTab>
-          <TabsTab value="colour">Colour</TabsTab>
+          <TabsTab value="colour">Color</TabsTab>
           <TabsTab value="curve">Curve</TabsTab>
           <TabsTab value="history">History</TabsTab>
         </TabsList>

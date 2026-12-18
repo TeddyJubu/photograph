@@ -66,7 +66,7 @@ const LOOKS: readonly Look[] = [
   { id: 'amber', legacy: true, fam: 'Warm', name: 'Amberline', tag: 'warm print', adj: { contrast: 8, highlights: -12, shadows: 8, temp: 14, vibrance: 6 }, mtx: xt([.06, -.02], [.03, .02], [-.02, .08]), sat: .02,
     cm: [[0, .02], [.3, .29], [.75, .79], [1, .98]], cr: [[0, .01], [.5, .53], [1, 1]], cb: [[0, 0], [.5, .46], [1, .93]], ts: [0.010, 0.004], th: [0.004, 0.026], fx: { grain: 12, grainSize: 22, grainRough: 35, bloom: 8 } },
   // round 5: looks with a distinct sky and foliage response each (hsl bands: red, orange, yellow, green, aqua, blue, purple, magenta)
-  { id: 'saturday', fam: 'Classic', name: 'Saturday 64', tag: 'rich colour', adj: { contrast: 14, highlights: -12, shadows: 4, vibrance: 6 }, mtx: xt([-.03, -.01], [-.02, -.02], [-.01, -.04]), sat: .02,
+  { id: 'saturday', fam: 'Classic', name: 'Saturday 64', tag: 'rich color', adj: { contrast: 14, highlights: -12, shadows: 4, vibrance: 6 }, mtx: xt([-.03, -.01], [-.02, -.02], [-.01, -.04]), sat: .02,
     hsl: [[2, 10, -4], [0, 0, 0], [-4, 6, -2], [-8, 10, -8], [0, 6, -4], [-4, 16, -8], [0, 0, 0], [0, 6, 0]],
     cm: [[0, 0], [.22, .19], [.5, .5], [.8, .84], [1, 1]], cb: [[0, .01], [.5, .49], [1, .98]], ts: [-0.004, -0.010], th: [0.004, 0.010], fx: { grain: 10, grainSize: 14, grainRough: 30, vignette: -12 } },
   { id: 'apricot', fam: 'Warm', name: 'Apricot 200', tag: 'soft warm', adj: { contrast: -4, highlights: -18, shadows: 12, exposure: 0.08, temp: 6 }, mtx: xt([.03, .0], [.02, .01], [.0, .05]), sat: -.04,

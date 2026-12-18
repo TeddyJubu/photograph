@@ -1,11 +1,34 @@
 .assistant { padding: 16px; display: grid; gap: 12px; font-size: 13px; }
-.assistant h2 { font: 600 20px Archivo, sans-serif; }
-.assistant button { background: var(--wash); min-height: 34px; border-radius: 8px; padding-inline: 9px; }
-.assistant button:hover, .assistant [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-.assistant button:disabled { opacity: .55; }
-.assistant textarea { width: 100%; min-height: 76px; resize: vertical; background: var(--paper); padding: 10px; border-radius: 8px; }
+.assistant h2 { margin: 0; font: 600 20px var(--font-sans); color: var(--ink); }
+.assistant .assistant-btn { width: 100%; }
+.assistant .ui-btn[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.assistant textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+}
+.assistant textarea:hover:not(:disabled) { border-color: var(--line-strong); }
+.assistant textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.assistant textarea:disabled { opacity: .5; }
 .assistant p { color: var(--muted); overflow-wrap: anywhere; }
 .assistant-row { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
-.suggestion { border-top: 1px solid var(--wash); padding-top: 14px; display: grid; gap: 9px; overflow-wrap: anywhere; }
+.suggestion { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 9px; overflow-wrap: anywhere; }
+.suggestion-range { display: block; }
 .suggestion span { float: right; font-variant-numeric: tabular-nums; }
 .suggestion input { display: block; width: 100%; accent-color: var(--accent); }
+.suggestion input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

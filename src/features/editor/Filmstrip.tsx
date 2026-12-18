@@ -1,5 +1,3 @@
-import { Button } from '@ui-sdk/react/button'
-import { Toggle } from '@ui-sdk/react/toggle'
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { focusScore } from '../../engine/analysis/assist'
 import { openPhoto, type OpenPhoto } from '../../engine/open'
 import { rawExtensions, type Photo } from '../../photos'
+import { Button, Chip, IconButton, IconToggle } from '../../ui'
 import './strip.css'
 
 type FilmstripProps = {
@@ -88,6 +87,8 @@ function Thumb({ photo }: { photo: Photo }) {
         className="strip-thumb-img"
         src={src}
         alt=""
+        width={160}
+        height={160}
         draggable={false}
         loading="lazy"
         decoding="async"
@@ -274,6 +275,7 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
   return (
     <section
       className="filmstrip"
+      data-single={count < 2 || undefined}
       aria-label="Photos and culling"
       onKeyDown={event => {
         // Let Space activate the focused filmstrip control instead of the parent's hold-to-compare shortcut.
@@ -286,7 +288,8 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
       <div className="filmstrip-deck">
         <div className="strip-nav">
           {count > 1 && (
-            <Button
+            <IconButton
+              variant="default"
               className="strip-nav-btn"
               aria-label="Previous photo"
               title="Previous photo (←)"
@@ -294,13 +297,14 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
               onClick={() => select(Math.max(0, index - 1))}
             >
               <ChevronLeft aria-hidden="true" />
-            </Button>
+            </IconButton>
           )}
           <span className="strip-count" title={`Photo ${index + 1} of ${count}`}>
             {index + 1} / {count}
           </span>
           {count > 1 && (
-            <Button
+            <IconButton
+              variant="default"
               className="strip-nav-btn"
               aria-label="Next photo"
               title="Next photo (→)"
@@ -308,7 +312,7 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
               onClick={() => select(Math.min(count - 1, index + 1))}
             >
               <ChevronRight aria-hidden="true" />
-            </Button>
+            </IconButton>
           )}
         </div>
 
@@ -348,7 +352,7 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
         </div>
 
         <div className="strip-modes" role="group" aria-label="Culling views">
-          <Toggle
+          <Chip
             className="strip-btn strip-mode-btn"
             pressed={mode === 'compare'}
             disabled={count < 2}
@@ -358,8 +362,8 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
           >
             <Columns2 aria-hidden="true" />
             <span className="strip-label">Compare</span>
-          </Toggle>
-          <Toggle
+          </Chip>
+          <Chip
             className="strip-btn strip-mode-btn"
             pressed={mode === 'survey'}
             disabled={count < 2}
@@ -369,13 +373,13 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
           >
             <LayoutGrid aria-hidden="true" />
             <span className="strip-label">Survey</span>
-          </Toggle>
+          </Chip>
         </div>
       </div>
 
       <div className="filmstrip-cull" role="group" aria-label="Culling controls">
         <div className="strip-flags" role="group" aria-label="Pick or reject">
-          <Toggle
+          <Chip
             className="strip-btn strip-pick"
             pressed={clampedFlag === 1}
             aria-label="Pick"
@@ -385,8 +389,8 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
           >
             <Flag aria-hidden="true" />
             <span className="strip-label">Pick</span>
-          </Toggle>
-          <Toggle
+          </Chip>
+          <Chip
             className="strip-btn strip-reject"
             pressed={clampedFlag === -1}
             aria-label="Reject"
@@ -396,12 +400,12 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
           >
             <CircleX aria-hidden="true" />
             <span className="strip-label">Reject</span>
-          </Toggle>
+          </Chip>
         </div>
 
         <div className="strip-stars" role="group" aria-label="Rating">
           {[1, 2, 3, 4, 5].map(n => (
-            <Toggle
+            <IconToggle
               key={n}
               className="strip-star"
               pressed={clampedRating >= n}
@@ -411,7 +415,7 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
               onPressedChange={() => rate(clampedRating === n ? 0 : n, clampedFlag)}
             >
               <Star aria-hidden="true" fill={clampedRating >= n ? 'currentColor' : 'none'} />
-            </Toggle>
+            </IconToggle>
           ))}
         </div>
 
@@ -441,26 +445,28 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
             <span className="compare-name" title={photos[candidate].name}>{photos[candidate].name}</span>
           </div>
           <div className="compare-actions">
-            <Button
+            <IconButton
+              variant="default"
               className="strip-btn"
               aria-label="Previous candidate"
               title="Previous candidate"
               onClick={() => stepCandidate(-1)}
             >
               <ChevronLeft aria-hidden="true" />
-            </Button>
-            <Button
+            </IconButton>
+            <IconButton
+              variant="default"
               className="strip-btn"
               aria-label="Next candidate"
               title="Next candidate"
               onClick={() => stepCandidate(1)}
             >
               <ChevronRight aria-hidden="true" />
-            </Button>
-            <Button className="strip-btn strip-primary" onClick={() => select(candidate)}>
+            </IconButton>
+            <Button size="sm" variant="primary" className="strip-btn" onClick={() => select(candidate)}>
               Make current
             </Button>
-            <Button className="strip-btn" aria-label="Close compare" onClick={() => setMode('browse')}>
+            <Button size="sm" className="strip-btn" aria-label="Close compare" onClick={() => setMode('browse')}>
               Close
             </Button>
           </div>
@@ -473,7 +479,7 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
             <span className="survey-summary" aria-live="polite">
               {ranking ? (
                 <>
-                  <LoaderCircle className="strip-spin" aria-hidden="true" />
+                  <LoaderCircle className="ui-spin" aria-hidden="true" />
                   Measuring focus{progress ? ` ${progress.done} of ${progress.total}` : ''}…
                 </>
               ) : rankedOrder ? (
@@ -485,7 +491,9 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
             <div className="survey-actions">
               {ranking ? (
                 <Button
-                  className="strip-btn strip-primary"
+                  size="sm"
+                  variant="primary"
+                  className="strip-btn"
                   aria-label="Cancel ranking"
                   onClick={cancelRanking}
                 >
@@ -493,7 +501,9 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
                 </Button>
               ) : (
                 <Button
-                  className="strip-btn strip-primary"
+                  size="sm"
+                  variant="primary"
+                  className="strip-btn"
                   title="Measure focus sharpness for the other photos, one at a time"
                   onClick={() => rankByFocus()}
                 >
@@ -501,7 +511,7 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
                   <span>Rank by focus</span>
                 </Button>
               )}
-              <Button className="strip-btn" aria-label="Close survey" onClick={() => showSurvey(false)}>
+              <Button size="sm" className="strip-btn" aria-label="Close survey" onClick={() => showSurvey(false)}>
                 Close
               </Button>
             </div>

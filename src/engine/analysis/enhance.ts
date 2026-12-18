@@ -256,7 +256,7 @@ export function fixRecipe(grid: PixelGrid, current: Recipe): FixRecipeResult {
   if (sky) words.push('sky held back')
   if (p.temp > 4) words.push('warmer light')
   else if (p.temp < -4) words.push('cooler light')
-  if (!words.length) words.push('Balanced light and colour')
+  if (!words.length) words.push('Balanced light and color')
   const L = lookById(look)
   words[0] = words[0][0].toUpperCase() + words[0].slice(1)
   return {
@@ -337,7 +337,7 @@ export function ruleVersions(grid: PixelGrid, current: Recipe): RuleVersion[] {
   const deltas: { name: string; note: string; d: DevelopDelta }[] = [
     {
       name: 'Natural',
-      note: 'Balanced exposure and true colour, nothing added.',
+      note: 'Balanced exposure and true color, nothing added.',
       d: { ...b, vignette: -8 },
     },
     {

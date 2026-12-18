@@ -1,5 +1,4 @@
 import { isTauri } from '@tauri-apps/api/core'
-import { Button } from '@ui-sdk/react/button'
 import { useShortcutHint } from '@ui-sdk/react/shortcuts'
 import {
   ArrowLeft, ArrowRight, Flag, Folder, FolderOpen, FolderPlus, Image as ImageIcon,
@@ -10,6 +9,7 @@ import { extensions, type Photo } from '../../photos'
 import { reopen } from '../../storage/edits'
 import { listEntries, type Entry } from '../../storage/library'
 import { pickFolder } from '../../storage/native'
+import { Button, IconButton } from '../../ui'
 import './home.css'
 
 const samples = [
@@ -339,17 +339,72 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
 
   return (
     <main className="welcome">
+      <section className="invite">
+        <img className="mark" src="/icon.png" alt="" width={64} height={64} />
+        <h1>Photograph</h1>
+        <p>Drop a photo anywhere to get started.</p>
+        <Button variant="primary" className="open" onClick={open} aria-keyshortcuts={hint.ariaKeyshortcuts}>
+          <FolderOpen aria-hidden="true" /> Open Photos <kbd aria-hidden="true">{hint.text}</kbd>
+        </Button>
+        <Button className="link-folder" onClick={linkFolder}>
+          <FolderPlus aria-hidden="true" /> Link Folder
+        </Button>
+        {folderNotice && (
+          <p className="folder-status" role={folderNotice.tone === 'error' ? 'alert' : 'status'}>
+            {folderNotice.text}
+          </p>
+        )}
+        {folders.length > 0 && (
+          <section className="folders" aria-labelledby="folders-heading">
+            <h2 id="folders-heading">Linked Folders</h2>
+            <ul className="folder-list">
+              {folders.map(folder => {
+                const renew = !folder.authorized
+                return (
+                  <li key={folder.id}>
+                    <button type="button" className="folder-item" onClick={() => void revisitFolder(folder)}
+                      title={renew ? `Reauthorize ${folder.name}` : `Open ${folder.name}`}>
+                      <span className="sr-only">{renew ? 'Reauthorize folder ' : 'Open linked folder '}</span>
+                      {renew
+                        ? <RefreshCw className="folder-icon" aria-hidden="true" />
+                        : <Folder className="folder-icon" aria-hidden="true" />}
+                      <span className="folder-copy">
+                        <span className="folder-name">{folder.name}</span>
+                        <span className="folder-meta">
+                          {folder.count} {folder.count === 1 ? 'photo' : 'photos'}
+                          {renew && <> · <span className="folder-reauth">Reauthorize</span></>}
+                        </span>
+                      </span>
+                      <ArrowRight className="folder-go" aria-hidden="true" />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+        <h2>Try a sample</h2>
+        <div className="samples">
+          {samples.map(({ id, name }, i) => (
+            <button key={id} aria-label={`Open ${name} sample`} title={name}
+              data-current={i === index} onFocus={() => setIndex(i)}
+              onClick={() => openSample(name, `/samples/${id}.webp`)}>
+              <img src={`/samples/${id}-thumb.webp`} alt="" width={160} height={200} />
+            </button>
+          ))}
+        </div>
+      </section>
       <div className="welcome-stage">
         <figure>
           <button className="hero" aria-label={`View ${current.name}`}
             onClick={() => openSample(current.name, `/samples/${current.id}.webp`)}>
-            <img key={current.id} src={`/samples/${current.id}.webp`} alt={current.name} />
+            <img key={current.id} src={`/samples/${current.id}.webp`} alt={current.name} width={1200} height={840} />
           </button>
           <figcaption className="flex items-center gap-2">
             <span className="counter">0{index + 1} / 05</span>
             <span className="mr-auto truncate">{current.credit ? `${current.credit} / ` : ''}Unsplash</span>
-            <button aria-label="Previous sample" onClick={() => step(-1)}><ArrowLeft /></button>
-            <button aria-label="Next sample" onClick={() => step(1)}><ArrowRight /></button>
+            <IconButton aria-label="Previous sample" onClick={() => step(-1)}><ArrowLeft aria-hidden="true" /></IconButton>
+            <IconButton aria-label="Next sample" onClick={() => step(1)}><ArrowRight aria-hidden="true" /></IconButton>
           </figcaption>
         </figure>
 
@@ -382,8 +437,8 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
                         <span className="sr-only">Reopen </span>
                         <span className="recent-thumb">
                           {preview
-                            ? <img src={preview} alt="" />
-                            : <span className="thumb-fallback" aria-hidden="true"><ImageIcon /></span>}
+                            ? <img src={preview} alt="" width={300} height={225} />
+                            : <span className="thumb-fallback" aria-hidden="true"><ImageIcon aria-hidden="true" /></span>}
                           {entry.flag === 1 && (
                             <span className="flag-badge flag-pick" role="img" aria-label="Picked" title="Picked">
                               <Flag aria-hidden="true" /> Pick
@@ -416,64 +471,7 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
         </section>
       </div>
 
-      <section className="invite">
-        <img className="mark" src="/icon.png" alt="" />
-        <h1>Photograph</h1>
-        <p>Drop a photo anywhere to get started.</p>
-        <Button className="open" onClick={open} aria-keyshortcuts={hint.ariaKeyshortcuts}>
-          <FolderOpen /> Open Photos <kbd aria-hidden="true">{hint.text}</kbd>
-        </Button>
-        <Button className="link-folder" onClick={linkFolder}>
-          <FolderPlus /> Link Folder
-        </Button>
-        {folderNotice && (
-          <p className="folder-status" role={folderNotice.tone === 'error' ? 'alert' : 'status'}>
-            {folderNotice.text}
-          </p>
-        )}
-        {folders.length > 0 && (
-          <section className="folders" aria-labelledby="folders-heading">
-            <h2 id="folders-heading">Linked Folders</h2>
-            <ul className="folder-list">
-              {folders.map(folder => {
-                const renew = !folder.authorized
-                return (
-                  <li key={folder.id}>
-                    <button type="button" className="folder-item" onClick={() => void revisitFolder(folder)}
-                      title={renew ? `Reauthorize ${folder.name}` : `Open ${folder.name}`}>
-                      <span className="sr-only">{renew ? 'Reauthorize folder ' : 'Open linked folder '}</span>
-                      {renew
-                        ? <RefreshCw className="folder-icon" aria-hidden="true" />
-                        : <Folder className="folder-icon" aria-hidden="true" />}
-                      <span className="folder-copy">
-                        <span className="folder-name">{folder.name}</span>
-                        <span className="folder-meta">
-                          {folder.count} {folder.count === 1 ? 'photo' : 'photos'}
-                          {renew && <> · <span className="folder-reauth">Reauthorize</span></>}
-                        </span>
-                      </span>
-                      {renew
-                        ? <RefreshCw className="folder-go" aria-hidden="true" />
-                        : <ArrowRight className="folder-go" aria-hidden="true" />}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )}
-        <h2>Try a sample</h2>
-        <div className="samples">
-          {samples.map(({ id, name }, i) => (
-            <button key={id} aria-label={`Open ${name} sample`} title={name}
-              data-current={i === index} onFocus={() => setIndex(i)}
-              onMouseEnter={() => setIndex(i)} onClick={() => openSample(name, `/samples/${id}.webp`)}>
-              <img src={`/samples/${id}-thumb.webp`} alt="" />
-            </button>
-          ))}
-        </div>
-      </section>
-      <footer><LockKeyhole /> Your originals stay private and unchanged on this device.</footer>
+      <footer><LockKeyhole aria-hidden="true" /> Your originals stay private and unchanged on this device.</footer>
     </main>
   )
 }

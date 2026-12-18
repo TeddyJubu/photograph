@@ -256,7 +256,7 @@ describe('fixRecipe', () => {
     expect(p.geo).not.toBe(current.geo)
     expect(p.spots).toEqual(current.spots)
     expect(p.spots).not.toBe(current.spots)
-    expect(result.caption).toBe('Balanced light and colour. Pacific 160 at 70%.')
+    expect(result.caption).toBe('Balanced light and color. Pacific 160 at 70%.')
     expect(result.maskIx).toBe(-1)
     // current is untouched
     expect(current.masks).toHaveLength(1)
@@ -339,7 +339,7 @@ describe('ruleVersions', () => {
 
     expect(versions.map(v => v.name)).toEqual(['Natural', 'Warm light', 'Moody'])
     expect(versions.map(v => v.note)).toEqual([
-      'Balanced exposure and true colour, nothing added.',
+      'Balanced exposure and true color, nothing added.',
       'Golden highlights, soft blacks, a little grain.',
       'Darker, cooler, deeper contrast and a heavy vignette.',
     ])
