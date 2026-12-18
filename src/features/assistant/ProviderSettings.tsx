@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui-sdk/react/select'
-import { Check, ChevronDown, Cloud } from 'lucide-react'
+import { Check, ChevronDown, Cloud, Terminal } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../ui'
 import { DEFAULT_PROVIDER, isProvider, PROVIDERS, providers, type Provider } from './providers'
@@ -63,6 +63,8 @@ export function ProviderSettings({
   const [keyState, setKeyState] = useState<KeyState>('idle')
   const [busy, setBusy] = useState<Busy>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  // CLI providers: where the command was found; null when missing, undefined while checking.
+  const [cliPath, setCliPath] = useState<string | null>()
   const locked = disabled || busy !== null
 
   useEffect(() => {
@@ -81,6 +83,23 @@ export function ProviderSettings({
       return
     }
     let cancelled = false
+    if (info.cli) {
+      setKeyState('idle')
+      setCliPath(undefined)
+      invoke<string | null>('cli_status', { provider: current }).then(
+        path => {
+          if (cancelled || statusToken.current !== token) return
+          setCliPath(path ?? null)
+          onKeyChange?.(!!path)
+        },
+        () => {
+          if (!cancelled && statusToken.current === token) setCliPath(null)
+        },
+      )
+      return () => {
+        cancelled = true
+      }
+    }
     setKeyState('checking')
     invoke<boolean>('key_status', { provider: current }).then(
       present => {
@@ -175,7 +194,7 @@ export function ProviderSettings({
       <header className="prov-head">
         <div className="prov-heading">
           <span className="prov-icon" aria-hidden="true">
-            <Cloud aria-hidden="true" />
+            {info.cli ? <Terminal aria-hidden="true" /> : <Cloud aria-hidden="true" />}
           </span>
           <h3 id={titleId}>AI provider</h3>
         </div>
@@ -232,6 +251,23 @@ export function ProviderSettings({
         </div>
       </div>
 
+      {info.cli ? <>
+        <div className="prov-privacy">
+          <p>
+            <strong>Runs on this Mac.</strong> Only the downscaled preview and prompt are passed to
+            the <code>{info.cli.bin}</code> command, which sends them to {info.cli.vendor} with the
+            account you signed in to there. No API key is stored, and it runs with no tools in an
+            empty folder. Use the model <code>default</code> for the CLI's own choice.
+          </p>
+        </div>
+        <p className="prov-status" role="status" aria-live="polite" aria-atomic="true"
+          data-tone={desktop && cliPath === null ? 'error' : 'info'}>
+          {!desktop ? 'CLI providers need the desktop app.'
+            : cliPath === undefined ? `Looking for ${info.name}…`
+            : cliPath ? `Found at ${cliPath}.`
+            : `Not found. Install ${info.name}, then run ${info.cli.bin} once in Terminal to sign in.`}
+        </p>
+      </> : <>
       <div className="prov-privacy">
         <p>
           <strong>External provider.</strong> Only the downscaled preview and prompt are sent
@@ -293,6 +329,7 @@ export function ProviderSettings({
       >
         {statusText}
       </p>
+      </>}
     </section>
   )
 }

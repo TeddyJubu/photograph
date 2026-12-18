@@ -6,6 +6,11 @@
 //! Local providers are limited to fixed loopback endpoints. Every error is a
 //! fixed, user-safe message: raw provider bodies, transport errors, and secrets
 //! are intentionally discarded.
+//!
+//! The `claude-code` and `codex` providers instead run that CLI on this Mac
+//! with the account the user signed in to there; see [`cli`].
+
+mod cli;
 
 use std::time::{Duration, Instant};
 
@@ -46,6 +51,7 @@ const ERR_KEY_REMOVE: &str = "The API key could not be removed.";
 const ERR_KEY_INVALID: &str = "Enter a valid API key.";
 const ERR_KEY_HEADER: &str = "The saved API key is not valid.";
 const ERR_LOCAL_NO_KEY: &str = "Local providers do not use a saved API key.";
+const ERR_CLI_NO_KEY: &str = "This provider uses the CLI's own sign-in, not an API key.";
 const ERR_CLIENT: &str = "Could not prepare the AI request.";
 const ERR_CONNECTION: &str = "Could not connect to the AI provider.";
 const ERR_CONNECTION_LOST: &str = "The connection to the AI provider was interrupted.";
@@ -104,6 +110,8 @@ enum Provider {
     Anthropic,
     Google,
     Meta,
+    ClaudeCode,
+    Codex,
 }
 
 impl Provider {
@@ -116,6 +124,8 @@ impl Provider {
             "anthropic" => Ok(Self::Anthropic),
             "google" => Ok(Self::Google),
             "meta" => Ok(Self::Meta),
+            "claude-code" => Ok(Self::ClaudeCode),
+            "codex" => Ok(Self::Codex),
             _ => Err(ERR_PROVIDER_UNSUPPORTED.to_owned()),
         }
     }
@@ -129,11 +139,22 @@ impl Provider {
             Self::Anthropic => "anthropic",
             Self::Google => "google",
             Self::Meta => "meta",
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
         }
     }
 
     fn is_local(self) -> bool {
         matches!(self, Self::Ollama | Self::Studio | Self::Mlx)
+    }
+
+    /// The installed CLI this provider runs, if it is a CLI provider.
+    fn cli(self) -> Option<cli::Cli> {
+        match self {
+            Self::ClaudeCode => Some(cli::Cli::Claude),
+            Self::Codex => Some(cli::Cli::Codex),
+            _ => None,
+        }
     }
 }
 
@@ -153,6 +174,10 @@ fn validate_model(provider: Provider, model: &str) -> Result<(), String> {
         || model.contains("//")
         || model.contains("..")
     {
+        return Err(ERR_MODEL.to_owned());
+    }
+    // A CLI model is an argument: it must not be readable as a flag.
+    if provider.cli().is_some() && !model.as_bytes()[0].is_ascii_alphanumeric() {
         return Err(ERR_MODEL.to_owned());
     }
     if provider == Provider::Google
@@ -239,6 +264,7 @@ fn endpoint(provider: Provider, model: &str) -> Result<String, String> {
                 "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
             ))
         }
+        Provider::ClaudeCode | Provider::Codex => Err(ERR_PROVIDER_UNSUPPORTED.to_owned()),
     }
 }
 
@@ -318,6 +344,7 @@ fn build_payload(
             }
             Ok(body)
         }
+        Provider::ClaudeCode | Provider::Codex => Err(ERR_PROVIDER_UNSUPPORTED.to_owned()),
     }
 }
 
@@ -359,6 +386,7 @@ fn apply_auth(
             let key = key.ok_or_else(|| ERR_NO_KEY.to_owned())?;
             Ok(builder.header("x-goog-api-key", sensitive_header(key)?))
         }
+        Provider::ClaudeCode | Provider::Codex => Err(ERR_PROVIDER_UNSUPPORTED.to_owned()),
     }
 }
 
@@ -600,6 +628,7 @@ fn decode_sse_event(provider: Provider, data: &str) -> Result<EventOutcome, Stri
                 }
             }
         }
+        Provider::ClaudeCode | Provider::Codex => {}
     }
     Ok(EventOutcome::Deltas(deltas))
 }
@@ -658,6 +687,10 @@ pub async fn assist(
     validate_prompt(&prompt)?;
     validate_system(&system)?;
     validate_jpeg(&jpeg)?;
+    if let Some(cli) = provider.cli() {
+        let emit = |text: String| stream.send(text).map_err(|_| ());
+        return cli::run(cli, &model, &prompt, &system, &jpeg, emit, &mut cancel, generation).await;
+    }
     let url = endpoint(provider, &model)?;
     let payload = build_payload(provider, &model, &prompt, &system, &jpeg)?;
     let api_key = if provider.is_local() {
@@ -745,12 +778,24 @@ pub fn cancel_assist(state: tauri::State<'_, AssistantState>) {
     request_cancel(&state);
 }
 
-/// Reports whether a cloud provider has a saved API key. Local providers need
-/// no key and report `false` without touching the Keychain.
+/// Reports where a CLI provider's command is installed, or `None` when it
+/// cannot be found. Never runs the CLI itself.
+#[tauri::command]
+pub async fn cli_status(provider: String) -> Result<Option<String>, String> {
+    let cli = Provider::parse(&provider)?
+        .cli()
+        .ok_or_else(|| ERR_PROVIDER_UNSUPPORTED.to_owned())?;
+    Ok(cli::locate(cli)
+        .await
+        .map(|path| path.to_string_lossy().into_owned()))
+}
+
+/// Reports whether a cloud provider has a saved API key. Local and CLI
+/// providers need no key and report `false` without touching the Keychain.
 #[tauri::command]
 pub fn key_status(provider: String) -> Result<bool, String> {
     let provider = Provider::parse(&provider)?;
-    if provider.is_local() {
+    if provider.is_local() || provider.cli().is_some() {
         return Ok(false);
     }
     let entry = entry_for(provider)?;
@@ -768,6 +813,9 @@ pub fn store_key(provider: String, key: String) -> Result<(), String> {
     if provider.is_local() {
         return Err(ERR_LOCAL_NO_KEY.to_owned());
     }
+    if provider.cli().is_some() {
+        return Err(ERR_CLI_NO_KEY.to_owned());
+    }
     validate_key(&key)?;
     let entry = entry_for(provider)?;
     entry
@@ -782,6 +830,9 @@ pub fn remove_key(provider: String) -> Result<(), String> {
     let provider = Provider::parse(&provider)?;
     if provider.is_local() {
         return Err(ERR_LOCAL_NO_KEY.to_owned());
+    }
+    if provider.cli().is_some() {
+        return Err(ERR_CLI_NO_KEY.to_owned());
     }
     let entry = entry_for(provider)?;
     match entry.delete_credential() {
@@ -1187,6 +1238,27 @@ mod tests {
             store_key("openai".to_owned(), "has space".to_owned()).unwrap_err(),
             ERR_KEY_INVALID
         );
+    }
+
+    #[test]
+    fn cli_providers_need_no_key_and_reject_flag_models() {
+        for name in ["claude-code", "codex"] {
+            let provider = Provider::parse(name).unwrap();
+            assert_eq!(provider.id(), name);
+            assert!(provider.cli().is_some() && !provider.is_local());
+            assert!(!key_status(name.to_owned()).unwrap());
+            assert_eq!(
+                store_key(name.to_owned(), "sk-test".to_owned()).unwrap_err(),
+                ERR_CLI_NO_KEY
+            );
+            assert_eq!(remove_key(name.to_owned()).unwrap_err(), ERR_CLI_NO_KEY);
+            assert!(validate_model(provider, "sonnet").is_ok());
+            assert!(validate_model(provider, "gpt-5.5-codex").is_ok());
+            for bad in ["-p", "--dangerously-skip-permissions", "_x", ".x", "a/b", "a b"] {
+                assert!(validate_model(provider, bad).is_err(), "{bad:?}");
+            }
+        }
+        assert!(Provider::parse("openai").unwrap().cli().is_none());
     }
 
     #[tokio::test]
