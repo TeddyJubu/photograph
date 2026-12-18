@@ -13,6 +13,7 @@ import type { Photo } from '../../photos'
 import { loadEdits, remember, sidecarRecipe, writeSidecar } from '../../storage/edits'
 import { Button, Note } from '../../ui'
 import type { ProProps, Tool } from './contract'
+import { SplitCompare } from './SplitCompare'
 import { ExportSheet } from './ExportSheet'
 import { Filmstrip } from './Filmstrip'
 import { commit, historyOf, move, type History } from './history'
@@ -97,7 +98,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const [zoom, setZoom] = useState(false)
   const [compare, setCompare] = useState(false)
   const [split, setSplit] = useState(false)
-  const [divider, setDivider] = useState(50)
+  const divider = useRef(50)
   const [exporting, setExporting] = useState(false)
   const [boost, setBoost] = useState<{ base: Recipe; result: Recipe; value: number }>()
   const [ready, setReady] = useState(false)
@@ -105,6 +106,7 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
   const [saveError, setSaveError] = useState(false)
   const [restored, redraw] = useState(0)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const beforeCanvas = useRef<HTMLCanvasElement>(null)
   const lastEdit = useRef<HTMLCanvasElement | null>(null)
   const steering = useRef<{ x: number; y: number; start: Recipe; latest?: Recipe } | null>(null)
   const recipe = draft ?? history.recipe
@@ -175,6 +177,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
         const before = compare || split
           ? await preview(image, { ...rawOf(p), frame: p.frame, text: p.text }, edge) : null
         if (stale) return
+        // Copy the unedited render out now: the next preview may reuse its buffer.
+        const slot = split && !compare ? beforeCanvas.current : null
+        if (slot && before) {
+          slot.width = before.width; slot.height = before.height
+          slot.getContext('2d')!.drawImage(before, 0, 0)
+        }
         const after = compare && before ? before : await preview(image, p, edge)
         if (stale) return
         if (!compare && !draft && tool === 'view') lastEdit.current = after
@@ -182,21 +190,12 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
         target.width = after.width; target.height = after.height
         const x = target.getContext('2d')!
         x.drawImage(after, 0, 0)
-        if (split && !compare && before) {
-          const cut = Math.round(divider * after.width / 100)
-          x.save()
-          x.beginPath(); x.rect(0, 0, cut, after.height); x.clip()
-          x.drawImage(before, 0, 0)
-          x.restore()
-          x.fillStyle = 'white'
-          x.fillRect(cut, 0, Math.max(1, after.width / 600), after.height)
-        }
         setReady(true)
         setFailed('')
       })().catch(reason => { if (!stale) setFailed(String(reason)) })
     })
     return () => { stale = true; cancelAnimationFrame(id) }
-  }, [recipe, draft, tool, zoom, compare, split, divider, source, image, restored])
+  }, [recipe, draft, tool, zoom, compare, split, source, image, restored])
 
   const retry = useCallback(() => redraw(n => n + 1), [])
   useEffect(() => {
@@ -351,8 +350,9 @@ function Editor({ photo, image, state, cache, photos, index, select }: Loaded & 
                 } else if (drag) setDraft(undefined)
                 steering.current = null
               }} />
+            {split && !compare && <SplitCompare canvas={canvas} before={beforeCanvas} divider={divider.current}
+              onDivider={value => { divider.current = value }} />}
           </div>
-          {split && <input className="split-range" aria-label="Comparison divider" type="range" min={0} max={100} value={divider} onChange={e => setDivider(+e.target.value)} />}
           <div className="tools details">
             <span className="name truncate">{photo.name}</span>
             <span role="status">{ready ? `${source.origW ?? source.w} × ${source.origH ?? source.h} ${image.label}`.trim() : 'Developing…'}</span>

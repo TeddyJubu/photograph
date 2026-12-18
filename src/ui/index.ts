@@ -3,3 +3,4 @@ export { Chip, IconToggle, Swatch, type ChipProps, type IconToggleProps, type Sw
 export { Slider, type SliderProps } from './Slider'
 export { Note, Section, SectionTitle } from './Panel'
 export { cx } from './cx'
+export { Compare, type CompareProps } from './Compare'
