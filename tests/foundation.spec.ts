@@ -32,7 +32,7 @@ test('opens a batch on demand, develops a synthetic DNG and recovers from a bad 
   await expect(page.getByRole('button', { name: 'Open Photos' })).toBeVisible()
   const chooser = page.waitForEvent('filechooser')
   await page.keyboard.press('ControlOrMeta+o')
-  await (await chooser).setFiles(['thumb.png', 'tests/fixtures/ramp.dng'])
+  await (await chooser).setFiles(['tests/fixtures/thumb.png', 'tests/fixtures/ramp.dng'])
   await expect(page.locator('.details [role=status]')).toContainText('1200')
   expect(wasm).toEqual([])
   await page.getByRole('button', { name: 'Next photo' }).click()
@@ -47,7 +47,7 @@ test('opens a batch on demand, develops a synthetic DNG and recovers from a bad 
     name: 'broken.nef', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid'),
   })
   await expect(page.getByRole('alert')).toContainText('RAW')
-  await page.locator('.app > input[type=file]').setInputFiles('thumb.png')
+  await page.locator('.app > input[type=file]').setInputFiles('tests/fixtures/thumb.png')
   await expect(page.locator('.details [role=status]')).toContainText('1200')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

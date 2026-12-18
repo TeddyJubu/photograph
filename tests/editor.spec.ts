@@ -201,7 +201,7 @@ test('offline assistant uses a local card, previews without history, then commit
 
 test('edits stay with their photo across batch navigation and a reload', async ({ page }) => {
   await page.goto('/')
-  await page.locator('input[type=file]').first().setInputFiles(['thumb.png', 'tests/fixtures/ramp.dng'])
+  await page.locator('input[type=file]').first().setInputFiles(['tests/fixtures/thumb.png', 'tests/fixtures/ramp.dng'])
   await expect(page.locator('.details [role=status]')).toContainText('1200')
   await button(page, 'Enhance').click()
   await expect(button(page, 'Undo')).toBeEnabled()
