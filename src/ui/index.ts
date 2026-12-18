@@ -7,3 +7,4 @@ export {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
   type TraceStatus,
 } from './Trace'
+export { Compare, type CompareProps } from './Compare'
