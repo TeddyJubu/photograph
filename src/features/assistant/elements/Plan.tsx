@@ -38,7 +38,7 @@ export function Plan({ title, description, steps, running = false, failed = fals
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent keepMounted>
         <Trace>
-          {steps.map(step => <TraceLine key={step.title} status={step.status === 'done' ? undefined : step.status}>
+          {steps.map((step, i) => <TraceLine key={`${i}:${step.title}`} status={step.status === 'done' ? undefined : step.status}>
             <TraceIcon>{ICONS[step.status]}</TraceIcon>
             <span className="ai-plan-step">
               <TraceTitle>{step.title}</TraceTitle>

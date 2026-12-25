@@ -34,14 +34,14 @@
 .ui-btn:disabled { opacity: 0.45; cursor: default; }
 
 .ui-btn--primary {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-}
-.ui-btn--primary:hover:not(:disabled) {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--paper);
+  color: var(--on-accent);
+}
+.ui-btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .ui-btn--ghost {
@@ -61,9 +61,9 @@
   color: var(--muted);
 }
 .ui-btn--danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  color: var(--danger);
 }
 
 .ui-btn--sm {
@@ -121,22 +121,22 @@
 .ui-chip[data-pressed],
 .ui-chip[data-on],
 .ui-chip[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--glow));
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--selected);
   font-weight: 600;
 }
 .ui-chip[data-pressed]:hover:not(:disabled),
 .ui-chip[data-on]:hover:not(:disabled),
 .ui-chip[aria-pressed="true"]:hover:not(:disabled) {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--glow));
+  color: var(--ink);
+  border-color: var(--accent);
+  background: var(--selected);
 }
 .ui-chip[data-pressed]:active:not(:disabled),
 .ui-chip[data-on]:active:not(:disabled),
 .ui-chip[aria-pressed="true"]:active:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 18%, var(--glow));
+  background: color-mix(in srgb, var(--selected) 80%, var(--accent));
 }
 
 .ui-icon-toggle {
@@ -158,8 +158,8 @@
 .ui-icon-toggle:active:not(:disabled) { background: var(--soft-2); }
 .ui-icon-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ui-icon-toggle[data-pressed] {
-  background: var(--glow);
-  color: var(--accent);
+  background: var(--selected);
+  color: var(--ink);
   box-shadow: 0 1px 3px #0000001f;
 }
 
@@ -481,7 +481,7 @@
 .ui-trace-line[data-status="pending"] { color: var(--muted); }
 .ui-trace-line[data-status="pending"] .ui-trace-icon { opacity: .55; }
 .ui-trace-line[data-status="error"] .ui-trace-icon,
-.ui-trace-line[data-status="error"] .ui-trace-title { color: var(--accent); }
+.ui-trace-line[data-status="error"] .ui-trace-title { color: var(--danger); }
 .ui-trace-icon {
   flex: none;
   display: grid;

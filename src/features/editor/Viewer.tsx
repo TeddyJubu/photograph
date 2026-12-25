@@ -1,8 +1,11 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useShortcutHint } from '@ui-sdk/react/shortcuts'
-import { Toggle } from '@ui-sdk/react/toggle'
-import { Columns2, Contrast, Download, Layers, Redo2, RotateCcw, Undo2, Wand2 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import {
+  Blend, CircleHelp, Columns2, Contrast, Crop, Download, Flag, FolderOpen, Hand,
+  History as HistoryIcon, Layers, Maximize, Minus, MousePointer2, PanelBottom, Plus, Redo2,
+  RotateCcw, SlidersHorizontal, Sparkles, Star, Undo2, WandSparkles,
+} from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent } from 'react'
 import { fixRecipe } from '../../engine/analysis/enhance'
 import { frameLayout } from '../../engine/frame'
 import { outSize } from '../../engine/math/geometry'
@@ -17,8 +20,13 @@ import {
 } from '../../storage/edits'
 import type { Entry } from '../../storage/library'
 import type { AgentActivity } from '../assistant/activity'
-import { Button, Note } from '../../ui'
-import type { ProProps, ProTab, Tool } from './contract'
+import { playfulDirector } from '../playful/director'
+import { PlayfulStage } from '../playful/PlayfulStage'
+import type { StageBackend } from '../playful/renderer/backend'
+import { describeChange } from '../playful/tokens'
+import { Button, IconButton, Note, StudioBrand } from '../../ui'
+import { Appearance } from '../../ui/Appearance'
+import type { AdjustTab, ProProps, ProTab, Tool } from './contract'
 import { CanvasOverlay, type CanvasBox } from './CanvasOverlay'
 import { AgentScan } from './AgentScan'
 import { SplitCompare } from './SplitCompare'
@@ -33,8 +41,14 @@ type Batch = { photos: Photo[]; index: number; select: (index: number) => void }
 type PanelState = { pro: boolean; tab: ProTab }
 type Loaded = { photo: Photo; image: OpenPhoto; state: History; panel?: PanelState }
 const Assistant = lazy(async () => ({ default: (await import('../assistant/Assistant')).Assistant }))
+function fileKind(photo: Photo) {
+  const dot = photo.name.lastIndexOf('.')
+  return dot > 0 ? photo.name.slice(dot + 1).toUpperCase().slice(0, 5) : 'FILE'
+}
+
 const TOOL_TITLES: Record<Tool, string> = {
   view: '',
+  pan: 'Pan: drag the photo to move the view',
   brush: 'Brush: drag on the photo to paint the mask',
   heal: 'Heal: click a blemish to remove it',
   clone: 'Clone: click to copy a nearby patch',
@@ -45,16 +59,31 @@ function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function Viewer({ photos }: { photos: Photo[] }) {
+export type StudioActions = { onBack: () => void; onOpen: () => void; onImport: () => void }
+
+export function Viewer({ photos, onBack, onOpen, onImport }: { photos: Photo[] } & StudioActions) {
   const [index, select] = useState(0)
   const [items, setItems] = useState(photos)
-  useEffect(() => { setItems(photos) }, [photos])
+  // Appending photos keeps the batch mounted: only the new suffix lands, so
+  // live virtual copies created this session are not replaced.
+  useEffect(() => {
+    setItems(previous => photos.length > previous.length
+      ? [...previous, ...photos.slice(previous.length)]
+      : previous)
+  }, [photos])
   const [loaded, setLoaded] = useState<Loaded>()
   const [error, setError] = useState('')
   // Histories are keyed by photo id (not Photo identity) so every version of a
   // photo — master and virtual copies — keeps its own undo stack.
   const histories = useRef(new Map<string, History>())
   const versionPanel = useRef<(PanelState & { photoId: string }) | null>(null)
+  // Keep one playful WebGL2 backend across photo switches in the filmstrip.
+  const playfulBackendRef = useRef<StageBackend | null>(null)
+  useEffect(() => () => {
+    playfulBackendRef.current?.dispose(true)
+    playfulBackendRef.current = null
+    playfulDirector.cancel()
+  }, [])
   const photo = items[index]
   const replaceActive = useCallback((next: Photo, panel?: PanelState) => {
     versionPanel.current = panel ? { photoId: photoKey(next), ...panel } : null
@@ -99,6 +128,7 @@ export function Viewer({ photos }: { photos: Photo[] }) {
   return <Editor key={photoKey(photo)} photo={loaded.photo} image={loaded.image} state={loaded.state}
     photos={items} index={index} select={select}
     initialPro={loaded.panel?.pro} initialProTab={loaded.panel?.tab}
+    playfulBackendRef={playfulBackendRef} actions={{ onBack, onOpen, onImport }}
     cache={state => histories.current.set(photoKey(photo), state)} onOpenVersion={replaceActive} />
 }
 
@@ -113,13 +143,16 @@ function thumbnail(canvas: HTMLCanvasElement) {
 }
 
 function Editor({
-  photo, image, state, cache, photos, index, select, onOpenVersion, initialPro = false, initialProTab = 'masks',
+  photo, image, state, cache, photos, index, select, onOpenVersion, initialPro = false, initialProTab = 'masks', playfulBackendRef, actions,
 }: Loaded & Batch & {
   cache: (s: History) => void
   onOpenVersion: (photo: Photo, panel?: { pro: boolean; tab: ProTab }) => void
   initialPro?: boolean
   initialProTab?: ProTab
+  playfulBackendRef: MutableRefObject<StageBackend | null>
+  actions: StudioActions
 }) {
+  const { onBack, onOpen, onImport } = actions
   const [history, setHistory] = useState(state)
   const currentHistory = useRef(history)
   currentHistory.current = history
@@ -131,19 +164,26 @@ function Editor({
   const [overlayMode, setOverlayMode] = useState<MaskOverlayMode>('off')
   const [layersBypassed, setLayersBypassed] = useState(false)
   const [soloLayer, setSoloLayer] = useState(false)
-  const [assist, setAssist] = useState(false)
+  const [assist, setAssist] = useState(!initialPro)
+  const [adjustTab, setAdjustTab] = useState<AdjustTab>('light')
   const [tool, setTool] = useState<Tool>('view')
   const [agent, setAgent] = useState<AgentActivity>()
   const [point, setPoint] = useState<ProProps['point']>(null)
   const [brushCursor, setBrushCursor] = useState({ size: 12, feather: 60, erase: false })
   const [dark, setDark] = useState(false)
-  const [zoom, setZoom] = useState(false)
+  // null fits the window; a number is display scale relative to the rendered bitmap.
+  const [scale, setScale] = useState<number | null>(null)
+  const zoom = scale !== null
   const [compare, setCompare] = useState(false)
   const [split, setSplit] = useState(false)
   const divider = useRef(50)
   const [exporting, setExporting] = useState(false)
   const [boost, setBoost] = useState<{ base: Recipe; result: Recipe; value: number }>()
   const [ready, setReady] = useState(false)
+  const [renderTick, setRenderTick] = useState(0)
+  const [focus, setFocus] = useState(false)
+  const [filmOpen, setFilmOpen] = useState(() => typeof innerWidth === 'undefined' || innerWidth > 720)
+  const helpRef = useRef<HTMLDialogElement>(null)
   const [failed, setFailed] = useState('')
   const [saveError, setSaveError] = useState(false)
   const [restored, redraw] = useState(0)
@@ -154,11 +194,17 @@ function Editor({
   const currentEntryId = photoKey(photo)
   const [canvasBox, setCanvasBox] = useState<CanvasBox | null>(null)
   const [pointerUv, setPointerUv] = useState<{ u: number; v: number } | null>(null)
+  const [playfulBench, setPlayfulBench] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const mat = useRef<HTMLDivElement>(null)
+  const matHost = useRef<HTMLDivElement>(null)
   const beforeCanvas = useRef<HTMLCanvasElement>(null)
   const lastEdit = useRef<HTMLCanvasElement | null>(null)
-  const steering = useRef<{ x: number; y: number; start: Recipe; latest?: Recipe } | null>(null)
+  const steering = useRef<{
+    x: number; y: number; start: Recipe; latest?: Recipe
+    pan?: boolean; left?: number; top?: number
+  } | null>(null)
+  const lastAgentTarget = useRef<{ u: number; v: number } | undefined>(undefined)
   const recipe = draft ?? history.recipe
   const { source } = image
   const steps = history.steps.slice(0, history.cursor + 1)
@@ -182,11 +228,56 @@ function Editor({
   function change(next: Recipe, label: string, temporary = false) {
     setBoost(undefined)
     if (temporary) setDraft(next)
-    else save(commit(history, next, label))
+    else {
+      save(commit(history, next, label))
+      if (label === 'Reset' || label === 'Load sidecar') return playfulDirector.cancel()
+      if (!playfulDirector.getSnapshot().active) return
+      const edits = describeChange(history.recipe, next)
+      const lead = edits[0]
+      // Ignore fine nudges, brush strokes and look steering. Never animate a draft.
+      if (lead && (next.look !== history.recipe.look || next.masks.length > history.recipe.masks.length ||
+        next.spots.length > history.recipe.spots.length || lead.kind === 'geo' ||
+        (lead.kind !== 'look' && Math.abs(lead.rawDelta) >= (lead.kind === 'exposure' ? 0.3 : 12)))) {
+        playfulDirector.playEdit(edits)
+      } else if (playfulDirector.getSnapshot().lead) playfulDirector.cancel()
+    }
+  }
+  useEffect(() => () => playfulDirector.cancel(), [])
+  const handleActivity = useCallback((next?: AgentActivity) => {
+    setAgent(next)
+    playfulDirector.setRun(next ?? null)
+  }, [])
+  const handleCue = useCallback((next?: Recipe) => {
+    if (!playfulDirector.getSnapshot().active) return
+    const edits = next ? describeChange(currentHistory.current.recipe, next, { target: lastAgentTarget.current }) : []
+    if (edits.length) playfulDirector.cue(edits)
+    else playfulDirector.cancelCue()
+  }, [])
+  const handleSelect = useCallback((info: { u: number; v: number; kind?: string } | null) => {
+    if (!info) {
+      lastAgentTarget.current = undefined
+      return
+    }
+    lastAgentTarget.current = { u: info.u, v: info.v }
+    playfulDirector.playSelect(info)
+  }, [])
+  const handleOutcome = useCallback((outcome: 'done' | 'error' | 'stopped') => {
+    if (outcome === 'error') playfulDirector.triggerErrorBeat()
+  }, [])
+  function applyAssistant(next: Recipe, label: string) {
+    const prev = currentHistory.current.recipe
+    const target = lastAgentTarget.current
+    setBoost(undefined)
+    save(commit(history, next, label))
+    const edits = describeChange(prev, next, { target })
+    if (edits.length) playfulDirector.playEdit(edits)
+    else playfulDirector.cancelCue()
+    lastAgentTarget.current = undefined
   }
   function undo(delta: number) {
     const next = move(history, delta)
     if (next === history) return
+    playfulDirector.cancel()
     setBoost(undefined)
     const step = delta < 0 ? history.steps[history.cursor] : next.steps[next.cursor]
     notify(`${delta < 0 ? 'Undo' : 'Redo'}: ${step.label}`)
@@ -197,6 +288,7 @@ function Editor({
     if (!step || stepIndex === history.cursor) return
     const next = jump(history, stepIndex)
     if (next === history) return
+    playfulDirector.cancel()
     setBoost(undefined)
     save(next)
     notify(`History: ${step.label}`)
@@ -209,9 +301,7 @@ function Editor({
     setBoost({ base, result, value: 100 })
     save(commit(history, result, 'Enhance'))
     notify(caption)
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      canvas.current?.animate([{ clipPath: 'inset(0 45% 0 0)' }, { clipPath: 'inset(0)' }], 260)
-    }
+    playfulDirector.playEdit(describeChange(base, result))
   }
   function setIntensity(value: number, temporary = false) {
     if (!boost) return
@@ -226,11 +316,34 @@ function Editor({
     setPoint(null)
     setDraft(undefined)
   }
-  function openLayers() {
-    setPro(true)
-    setProTab('masks')
-    setAssist(false)
+  function showAdjust(tab = adjustTab) {
     resetCanvasInteraction()
+    setPro(false)
+    setAssist(false)
+    setAdjustTab(tab)
+  }
+  function showAssistant() {
+    if (assist) return
+    resetCanvasInteraction()
+    setPro(false)
+    setAssist(true)
+  }
+  function showPro(tab: ProTab = 'masks') {
+    resetCanvasInteraction()
+    setAssist(false)
+    setPro(true)
+    setProTab(tab)
+  }
+  function openLayers() {
+    showPro('masks')
+  }
+  // Scale the rendered bitmap; fit scale comes from the measured canvas box.
+  function fitScale() {
+    const cv = canvas.current
+    return cv && canvasBox ? canvasBox.width / cv.width : 1
+  }
+  function zoomBy(factor: number) {
+    setScale(current => Math.min(4, Math.max(0.05, (current ?? fitScale()) * factor)))
   }
 
   useEffect(() => {
@@ -388,6 +501,7 @@ function Editor({
         setReady(true)
         setFailed('')
         updateCanvasBox()
+        setRenderTick(tick => tick + 1)
       })().catch(reason => { if (!stale) setFailed(String(reason)) })
       inflight.current = job
     })
@@ -442,8 +556,8 @@ function Editor({
           break
         case 'undo': undo(-1); break
         case 'redo': undo(1); break
-        case 'fit': setZoom(false); break
-        case 'actual': setZoom(true); break
+        case 'fit': setScale(null); break
+        case 'actual': setScale(1); break
         case 'export': setExporting(true); break
         case 'darkroom': setDark(v => !v); break
         case 'copy-image': void copyImage(); break
@@ -465,9 +579,20 @@ function Editor({
       if (mod && key === 'z') undo(event.shiftKey ? 1 : -1)
       else if (mod && key === 'e') setExporting(true)
       else if (mod && key === 'c' && event.shiftKey) void copyImage()
-      else if (mod && (key === '0' || key === '1')) setZoom(key === '1')
+      else if (mod && (key === '0' || key === '1')) setScale(key === '1' ? 1 : null)
       else if (mod || event.altKey) return
       else if (key === 'd') setDark(value => !value)
+      else if (key === 'c') setSplit(value => !value)
+      else if (key === 'h') setTool(value => value === 'pan' ? 'view' : 'pan')
+      else if (key === 'v') setTool('view')
+      else if (key === 'a') assist ? showAdjust() : showAssistant()
+      else if (key === 'e') showAdjust()
+      else if (key === 'r') showAdjust('crop')
+      else if (key === '+' || key === '=') zoomBy(1.2)
+      else if (key === '-' || key === '_') zoomBy(1 / 1.2)
+      else if (key === '?' || (event.shiftKey && key === '/')) helpRef.current?.showModal()
+      else if (key === 'f') setFocus(value => !value)
+      else if (key === 'escape' && focus) setFocus(false)
       else if (key === 'arrowleft' && index) select(index - 1)
       else if (key === 'arrowright' && index < photos.length - 1) select(index + 1)
       else if (key === ' ' || key === '\\') setCompare(true)
@@ -510,34 +635,81 @@ function Editor({
     const box = e.currentTarget.getBoundingClientRect()
     setPointerUv({ u: (e.clientX - box.left) / Math.max(1, box.width), v: (e.clientY - box.top) / Math.max(1, box.height) })
   }
+  // Downsampled edited pixels for the Adjust histogram; the full photo is
+  // never read back — only this small copy.
+  const readEditedPixels = useCallback(() => {
+    const cv = canvas.current
+    if (!cv || !cv.width || !cv.height) return null
+    const k = Math.min(1, 160 / Math.max(cv.width, cv.height))
+    const w = Math.max(1, Math.round(cv.width * k)), h = Math.max(1, Math.round(cv.height * k))
+    const small = document.createElement('canvas')
+    small.width = w; small.height = h
+    const x = small.getContext('2d')
+    if (!x) return null
+    x.drawImage(cv, 0, 0, w, h)
+    return x.getImageData(0, 0, w, h).data
+  }, [])
+
   const controls = { image, recipe, change, notify }
+  const zoomPct = scale !== null ? scale : fitScale()
+  const setZoom = (actual: boolean) => setScale(actual ? 1 : null)
   return (
-    <main className="viewer editing">
-      <div className="editbar tools">
-        <Button variant="primary" onClick={enhance}><Wand2 aria-hidden="true" />Enhance</Button>
-        <Button aria-label="Undo" title={`Undo (${undoHint.text})`} aria-keyshortcuts={undoHint.ariaKeyshortcuts} disabled={!history.cursor} onClick={() => undo(-1)}><Undo2 aria-hidden="true" /></Button>
-        <Button aria-label="Redo" title={`Redo (${redoHint.text})`} aria-keyshortcuts={redoHint.ariaKeyshortcuts} disabled={steps.length === history.steps.length} onClick={() => undo(1)}><Redo2 aria-hidden="true" /></Button>
-        <Button disabled={!edited} onClick={() => change(newRecipe(), 'Reset')}><RotateCcw aria-hidden="true" />Reset</Button>
-        <Button onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setCompare(true) }}
-          onLostPointerCapture={() => setCompare(false)} onClick={e => { if (!e.detail) setCompare(!compare) }}
-          aria-pressed={compare} title="Hold to compare (Space)">Compare</Button>
-        <Toggle pressed={split} onPressedChange={setSplit} aria-label="Split comparison" title="Split comparison"><Columns2 aria-hidden="true" /></Toggle>
-        <Toggle className="ml-auto" pressed={assist} onPressedChange={v => {
-          setAssist(v); setPro(false); resetCanvasInteraction()
-        }}>Assistant</Toggle>
-        <Toggle pressed={pro && proTab === 'masks'} onPressedChange={() => {
-          if (pro && proTab === 'masks') setPro(false)
-          else openLayers()
-        }} title="Layers (L)"><Layers />Layers{layerCount > 0 && <span className="layer-pill" aria-hidden="true">{layerCount}</span>}</Toggle>
-        <Toggle pressed={pro} onPressedChange={v => {
-          setPro(v); setAssist(false); resetCanvasInteraction()
-        }}>Pro</Toggle>
-        <Button variant="primary" className="editbar-export" onClick={() => setExporting(true)} title={`Export (${exportHint.text})`} aria-keyshortcuts={exportHint.ariaKeyshortcuts}><Download aria-hidden="true" />Export</Button>
-      </div>
+    <main className="viewer editing" data-focus={focus || undefined}>
+      <header className="studio-header" data-tauri-drag-region>
+        <button className="studio-back" aria-label="Back" title="Back to library (Esc)" onClick={onBack}>
+          <StudioBrand />
+        </button>
+        <span className="studio-divider" aria-hidden="true" />
+        <Button variant="ghost" onClick={onOpen} aria-label="Open" title="Open photos">
+          <FolderOpen aria-hidden="true" /><span className="studio-action-label">Open</span>
+        </Button>
+        <span className="studio-file">
+          <span className="truncate">{photo.name}</span>
+          {edited && <span className="studio-badge">Edited</span>}
+          {history.vcOf && <span className="vc-badge">Virtual copy</span>}
+        </span>
+        <span className="studio-drag" data-tauri-drag-region />
+        <span className="studio-theme"><Appearance /></span>
+        <Button variant="ghost" aria-label="Undo" title={`Undo (${undoHint.text})`} aria-keyshortcuts={undoHint.ariaKeyshortcuts}
+          disabled={!history.cursor} onClick={() => undo(-1)}><Undo2 aria-hidden="true" /></Button>
+        <Button variant="ghost" aria-label="Redo" title={`Redo (${redoHint.text})`} aria-keyshortcuts={redoHint.ariaKeyshortcuts}
+          disabled={steps.length === history.steps.length} onClick={() => undo(1)}><Redo2 aria-hidden="true" /></Button>
+        <span className="studio-divider" aria-hidden="true" />
+        <Button aria-label="Compare" aria-pressed={split} title="Split comparison (C)" onClick={() => setSplit(v => !v)}
+          onPointerDown={e => { if (e.shiftKey) { e.currentTarget.setPointerCapture(e.pointerId); setCompare(true) } }}
+          onLostPointerCapture={() => setCompare(false)}><Columns2 aria-hidden="true" /><span className="studio-action-label">Compare</span></Button>
+        <Button variant="primary" onClick={() => setExporting(true)} aria-label="Export" title={`Export (${exportHint.text})`}
+          aria-keyshortcuts={exportHint.ariaKeyshortcuts}><Download aria-hidden="true" /><span className="studio-action-label">Export</span></Button>
+      </header>
       <div className="workspace">
-        <section className="bench">
+        <nav className="editbar studio-rail" aria-label="Editing tools">
+          <IconButton aria-pressed={tool === 'view'} title="Select (V)" aria-label="Select (V)" onClick={() => setTool('view')}><MousePointer2 aria-hidden="true" /></IconButton>
+          <IconButton aria-pressed={tool === 'pan'} title="Pan (H)" aria-label="Pan (H)" onClick={() => setTool(t => t === 'pan' ? 'view' : 'pan')}><Hand aria-hidden="true" /></IconButton>
+          <IconButton aria-pressed={!assist && !pro && adjustTab === 'crop'} title="Crop (R)" aria-label="Crop (R)" onClick={() => showAdjust('crop')}><Crop aria-hidden="true" /></IconButton>
+          <span className="rail-divider" aria-hidden="true" />
+          <IconButton aria-pressed={assist} title="Assistant (A)" aria-label="Assistant" onClick={showAssistant}><Sparkles aria-hidden="true" /></IconButton>
+          <IconButton aria-pressed={!assist && !pro && adjustTab !== 'crop'} title="Adjustments (E)" aria-label="Adjust" onClick={() => showAdjust()}><SlidersHorizontal aria-hidden="true" /></IconButton>
+          <IconButton title="Enhance" aria-label="Enhance" onClick={enhance}><WandSparkles aria-hidden="true" /></IconButton>
+          <IconButton aria-pressed={pro && proTab === 'masks'} title="Layers (L)" aria-label="Layers" onClick={() => {
+            if (pro && proTab === 'masks') setPro(false)
+            else openLayers()
+          }}><Layers aria-hidden="true" />{layerCount > 0 && <span className="layer-pill" aria-hidden="true">{layerCount}</span>}</IconButton>
+          <IconButton aria-pressed={pro && proTab !== 'masks'} title="Pro tools" aria-label="Pro" onClick={() => {
+            if (pro) setPro(false)
+            else { setPro(true); setAssist(false); resetCanvasInteraction() }
+          }}><Blend aria-hidden="true" /></IconButton>
+          <span className="rail-divider" aria-hidden="true" />
+          <IconButton title="Reset" aria-label="Reset" disabled={!edited} onClick={() => change(newRecipe(), 'Reset')}><RotateCcw aria-hidden="true" /></IconButton>
+          <span className="rail-gap" aria-hidden="true" />
+          <IconButton aria-pressed={dark} title="Darkroom mat (D)" aria-label="Darkroom Mat" onClick={() => setDark(v => !v)}><Contrast aria-hidden="true" /></IconButton>
+          <IconButton title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => helpRef.current?.showModal()}><CircleHelp aria-hidden="true" /></IconButton>
+          <IconButton aria-pressed={focus} title="Focus mode (F)" aria-label="Focus mode" onClick={() => setFocus(v => !v)}><Maximize aria-hidden="true" /></IconButton>
+        </nav>
+        <section className="bench" data-focus={focus || undefined}>
+          <div className="mat-host" ref={matHost}>
           <div className={`mat ${dark ? 'darkroom' : ''} ${zoom ? 'actual' : ''}`} ref={mat}>
             <canvas role="img" ref={canvas} aria-label={photo.name} data-tool={tool}
+              style={zoom ? { width: `${Math.round((canvas.current?.width ?? 0) * (scale ?? 1))}px`, height: `${Math.round((canvas.current?.height ?? 0) * (scale ?? 1))}px` } : undefined}
               title={tool !== 'view' ? TOOL_TITLES[tool] : recipe.look !== 'none' ? 'Drag sideways for strength, up or down for mood' : undefined}
               onDoubleClick={() => {
                 if (tool === 'view' && recipe.look !== 'none') change({ ...recipe, lookAmt: 70, lookMood: 0 }, 'Reset steering')
@@ -545,6 +717,11 @@ function Editor({
               onPointerDown={e => {
                 e.currentTarget.setPointerCapture(e.pointerId)
                 if (tool === 'brush') trackBrushCursor(e)
+                if (tool === 'pan') {
+                  const el = mat.current
+                  if (el) steering.current = { pan: true, x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, start: recipe }
+                  return
+                }
                 if (tool !== 'view') pointAt(e)
                 else if (recipe.look !== 'none') steering.current = { x: e.clientX, y: e.clientY, start: recipe }
               }}
@@ -554,6 +731,11 @@ function Editor({
                 if (tool === 'brush') pointAt(e)
                 const drag = steering.current
                 if (!drag) return
+                if (drag.pan && mat.current) {
+                  mat.current.scrollLeft = (drag.left ?? 0) - (e.clientX - drag.x)
+                  mat.current.scrollTop = (drag.top ?? 0) - (e.clientY - drag.y)
+                  return
+                }
                 const frame = e.currentTarget.parentElement!
                 const sx = Math.max(220, frame.clientWidth * 0.7), sy = Math.max(200, frame.clientHeight * 0.55)
                 const amount = Math.round(drag.start.lookAmt + (e.clientX - drag.x) / sx * 100)
@@ -577,18 +759,51 @@ function Editor({
               active={pro} canvasBox={canvasBox} pointerUv={pointerUv} onChangeRecipe={change} />
             {split && !compare && <SplitCompare canvas={canvas} before={beforeCanvas} divider={divider.current}
               onDivider={value => { divider.current = value }} />}
-            {assist && <AgentScan canvas={canvas} activity={agent} />}
+            {assist && !playfulBench && <AgentScan canvas={canvas} activity={agent} />}
           </div>
-          <div className="tools details">
-            <span className="name truncate">{photo.name}</span>
-            {history.vcOf && <span className="vc-badge">Virtual copy</span>}
-            <span role="status">{ready ? `${source.origW ?? source.w} × ${source.origH ?? source.h} ${image.label}`.trim() : 'Developing…'}</span>
-            {edited && <span className="edited">Edited</span>}
-            <Button className="ml-auto" title={zoom ? 'Fit to window (⌘0)' : 'Actual pixels (⌘1)'} onClick={() => setZoom(!zoom)}>{zoom ? 'Fit' : '100%'}</Button>
-            <Toggle aria-label="Darkroom Mat" title="Darkroom mat (D)" pressed={dark} onPressedChange={setDark}><Contrast aria-hidden="true" /></Toggle>
-            {'path' in photo && <Button onClick={() => void writeSidecar(photo, history).then(() => notify('Sidecar saved'), e => notify(errText(e)))}>Save sidecar</Button>}
+          <PlayfulStage
+            director={playfulDirector}
+            hostRef={matHost}
+            matRef={mat}
+            canvasRef={canvas}
+            recipe={recipe}
+            source={source}
+            tool={tool}
+            cpu={image.cpu}
+            suspended={compare || split || exporting}
+            warm={assist}
+            backendRef={playfulBackendRef}
+            onBenchActiveChange={setPlayfulBench}
+          />
           </div>
-          <Filmstrip photos={photos} index={index} select={select} rating={history.rating} flag={history.flag} rate={rate} notify={notify} />
+          <div className="tools details statusbar" role="toolbar" aria-label="Photo status">
+            <span className="truncate">{photo.name}</span>
+            <span className="statusbar-badge" aria-hidden="true">{fileKind(photo)}</span>
+            <span role="status">{ready
+              ? `${source.origW ?? source.w} × ${source.origH ?? source.h}${image.label ? ` · ${image.label}` : ''}`
+              : 'Developing…'}</span>
+            <span className="statusbar-zoom">
+              <IconButton aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoomBy(1 / 1.2)}><Minus aria-hidden="true" /></IconButton>
+              <button className="zoom-pct" aria-label="100%" title="Actual pixels" aria-pressed={scale === 1} onClick={() => setZoom(scale === null)}>{Math.round(zoomPct * 100)}%</button>
+              <IconButton aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(1.2)}><Plus aria-hidden="true" /></IconButton>
+              <Button size="sm" variant="ghost" aria-pressed={scale === null} title="Fit to window (⌘0)" onClick={() => setScale(null)}>Fit</Button>
+            </span>
+            <span className="statusbar-rating">
+              {[1, 2, 3, 4, 5].map(star => (
+                <IconButton key={star} aria-pressed={history.rating >= star} aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                  title={`${star} star${star > 1 ? 's' : ''} (${star})`} onClick={() => rate(history.rating === star ? 0 : star, history.flag)}>
+                  <Star aria-hidden="true" fill={history.rating >= star ? 'currentColor' : 'none'} /></IconButton>
+              ))}
+            </span>
+            <span className="statusbar-flags">
+              <IconButton aria-pressed={history.flag === 1} aria-label="Flag as pick" title="Pick (P)" onClick={() => rate(history.rating, history.flag === 1 ? 0 : 1)}><Flag aria-hidden="true" /></IconButton>
+              <IconButton aria-pressed={history.flag === -1} aria-label="Flag as reject" title="Reject (X)" onClick={() => rate(history.rating, history.flag === -1 ? 0 : -1)}><Flag aria-hidden="true" /></IconButton>
+            </span>
+            <span className="studio-divider" aria-hidden="true" />
+            {'path' in photo && <Button size="sm" variant="ghost" title="Save sidecar" onClick={() => void writeSidecar(photo, history).then(() => notify('Sidecar saved'), e => notify(errText(e)))}>Sidecar</Button>}
+            <IconButton aria-pressed={filmOpen} aria-label="Toggle filmstrip" title="Toggle filmstrip" onClick={() => setFilmOpen(v => !v)}><PanelBottom aria-hidden="true" /></IconButton>
+          </div>
+          {filmOpen && <Filmstrip photos={photos} index={index} select={select} rating={history.rating} flag={history.flag} rate={rate} notify={notify} onImport={onImport} />}
           <div className="notices">
             {compare && <span className="proof">Before</span>}
             <span className="notice" role="status" aria-live="polite">{message}</span>
@@ -597,10 +812,21 @@ function Editor({
           </div>
         </section>
         <aside className="inspector" aria-label="Edit photo">
+          <div className="studio-tabs" role="tablist" aria-label="Edit panels">
+            <button role="tab" aria-selected={assist} aria-pressed={assist} onClick={showAssistant}><Sparkles aria-hidden="true" />Assistant</button>
+            <button role="tab" aria-selected={!assist && !pro} aria-pressed={!assist && !pro} onClick={() => showAdjust()}><SlidersHorizontal aria-hidden="true" />Adjust</button>
+            <span className="studio-drag" aria-hidden="true" />
+            <IconButton aria-label="Edit history" title="Edit history" aria-pressed={pro && proTab === 'history'} onClick={() => {
+              if (pro && proTab === 'history') setPro(false)
+              else showPro('history')
+            }}><HistoryIcon aria-hidden="true" /></IconButton>
+          </div>
           {image.cpu && <div className="inspector-note"><Note>Basic preview: WebGL is unavailable.</Note></div>}
           {assist ? <Suspense fallback={<div className="inspector-note"><Note>Opening assistant…</Note></div>}>
-            <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={change} undo={() => undo(-1)}
-              aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')} onActivity={setAgent} />
+            <Assistant image={image} recipe={history.recipe} preview={setDraft} apply={applyAssistant} undo={() => undo(-1)}
+              aiming={tool === 'object'} point={point} aim={v => setTool(v ? 'object' : 'view')}
+              onActivity={handleActivity} onCue={handleCue} onSelect={handleSelect} onOutcome={handleOutcome}
+              onImport={onImport} />
           </Suspense> : pro ? <ProPanel {...controls} photoName={photo.name} tool={tool} setTool={setTool} point={point}
             tab={proTab} setTab={setProTab}
             layers={{ selectedMask, setSelectedMask, overlayMode, setOverlayMode, layersBypassed, setLayersBypassed, soloLayer, setSoloLayer }}
@@ -611,9 +837,33 @@ function Editor({
               items: versions, currentId: currentEntryId,
               onCreate: handleCreateVirtualCopy, onSwitch: handleSwitchVersion, onDelete: handleDeleteVirtualCopy,
             }} />
-            : <Inspector {...controls} intensity={boost?.value ?? 100} enhanced={!!boost} setIntensity={setIntensity} />}
+            : <Inspector {...controls} intensity={boost?.value ?? 100} enhanced={!!boost} setIntensity={setIntensity}
+              tab={adjustTab} setTab={setAdjustTab} onEnhance={enhance} onResetAll={() => change(newRecipe(), 'Reset')}
+              histogram={{ tick: renderTick, read: readEditedPixels }} />}
         </aside>
       </div>
+      <dialog ref={helpRef} className="studio-help" aria-label="Keyboard shortcuts">
+        <h2>Keyboard shortcuts</h2>
+        <ul>
+          <li><kbd>V</kbd> Select tool</li>
+          <li><kbd>H</kbd> Pan tool</li>
+          <li><kbd>R</kbd> Crop</li>
+          <li><kbd>A</kbd> Assistant</li>
+          <li><kbd>E</kbd> Adjustments</li>
+          <li><kbd>C</kbd> Split comparison</li>
+          <li><kbd>Space</kbd> / <kbd>\</kbd> Hold to compare</li>
+          <li><kbd>+</kbd> / <kbd>−</kbd> Zoom</li>
+          <li><kbd>⌘0</kbd> Fit window · <kbd>⌘1</kbd> Actual pixels</li>
+          <li><kbd>F</kbd> Focus mode</li>
+          <li><kbd>D</kbd> Darkroom mat</li>
+          <li><kbd>L</kbd> Layers</li>
+          <li><kbd>0–5</kbd> Star rating · <kbd>P</kbd> Pick · <kbd>X</kbd> Reject</li>
+          <li><kbd>←</kbd> / <kbd>→</kbd> Previous / next photo</li>
+          <li><kbd>⌘Z</kbd> Undo · <kbd>⇧⌘Z</kbd> Redo</li>
+          <li><kbd>⌘E</kbd> Export · <kbd>⇧⌘C</kbd> Copy image</li>
+        </ul>
+        <form method="dialog"><Button>Close</Button></form>
+      </dialog>
       {exporting && <ExportSheet photo={photo} image={image} recipe={history.recipe} steps={steps}
         notify={notify} onClose={() => setExporting(false)} />}
     </main>

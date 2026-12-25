@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { draftCard, parseCards, replyText, systemPrompt } from './cards'
+import { draftCard, parseCards, replyText } from './cards'
 
 test('draftCard previews the card being streamed without waiting for valid JSON', () => {
   const done = JSON.stringify({ kind: 'CritiqueCard', title: 'Done', note: 'x' })
@@ -21,9 +21,6 @@ test('streaming only exposes complete, validated cards and never evaluates model
   for (const delta of [{ path: 'file' }, { exposure: null }, { masks: [] }, { saturation: 101 }]) {
     expect(parseCards(JSON.stringify({ ...card, delta }), false)).toEqual([])
   }
-  expect(systemPrompt()).toContain('CritiqueCard')
-  expect(systemPrompt()).toContain('photo-editor skill')
-  expect(new TextEncoder().encode(systemPrompt()).length).toBeLessThan(32 * 1024) // MAX_SYSTEM_BYTES in assistant.rs
 })
 
 test('replyText turns the streamed reply into readable lines', () => {

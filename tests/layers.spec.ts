@@ -11,7 +11,7 @@ function escapeRe(text: string): string {
 
 /** A top-bar button (the bar that always stays above the workspace). */
 function barButton(page: Page, name: string) {
-  return page.locator('.editbar').getByRole('button', { name, exact: true })
+  return page.locator('.viewer').getByRole('button', { name, exact: true })
 }
 
 /** Deterministic sample hash of the developed canvas; null while it is absent. */
@@ -47,7 +47,7 @@ async function openBeach(page: Page) {
   await page.setViewportSize({ width: 1280, height: 820 })
   await page.goto('/')
   await page.getByRole('button', { name: 'Open Beach sample' }).click()
-  await expect(page.locator('.details [role=status]')).toContainText('×')
+  await expect(page.locator('.statusbar [role=status]')).toContainText('×')
 }
 
 /** Adds a top-level layer or mask from the Layers add grid. */
@@ -231,7 +231,7 @@ test('persistent history, virtual copies and copy & paste settings survive reloa
   const recent = page.getByRole('button', { name: /Reopen Beach/ })
   await expect(recent).toBeVisible()
   await recent.click()
-  await expect(page.locator('.details [role=status]')).toContainText('×')
+  await expect(page.locator('.statusbar [role=status]')).toContainText('×')
   await expect.poll(() => pixels(page)).toBe(layered)
   await barButton(page, 'Pro').click()
   await page.getByRole('tab', { name: 'History' }).click()
@@ -271,14 +271,14 @@ test('persistent history, virtual copies and copy & paste settings survive reloa
 
   // Copy settings on the master, paste them onto another photo, undo reverts.
   await masterCard.click()
-  await expect(page.locator('.details [role=status]')).toContainText('×')
+  await expect(page.locator('.statusbar [role=status]')).toContainText('×')
   await barButton(page, 'Pro').click()
   await page.getByRole('tab', { name: 'History' }).click()
   await proButton(page, 'Copy settings').click()
   await expect(page.locator('.notice')).toContainText(/Copied \d+ setting groups?/)
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('button', { name: 'Open Camera sample' }).click()
-  await expect(page.locator('.details [role=status]')).toContainText('×')
+  await expect(page.locator('.statusbar [role=status]')).toContainText('×')
   const cameraOriginal = await pixels(page)
   await barButton(page, 'Pro').click()
   await page.getByRole('tab', { name: 'History' }).click()

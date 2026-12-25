@@ -254,10 +254,14 @@ export function ProviderSettings({
       {info.cli ? <>
         <div className="prov-privacy">
           <p>
-            <strong>Runs on this Mac.</strong> Only the downscaled preview and prompt are passed to
+            <strong>Runs on this Mac.</strong> Only downscaled previews, your numeric adjustment
+            values and statistics, the matching skill guide excerpts and your prompt are passed to
             the <code>{info.cli.bin}</code> command, which sends them to {info.cli.vendor} with the
-            account you signed in to there. No API key is stored, and it runs with no tools in an
-            empty folder. Use the model <code>default</code> for the CLI's own choice.
+            account you signed in to there. A request can inspect the photo, consult the built-in
+            photo-editing guide and compare a rendered suggestion — up to four calls per edit, six
+            when comparing alternatives — which may count against your plan. No API key is stored,
+            and it runs with no tools in an empty folder. Use the model <code>default</code> for the
+            CLI's own choice. Nothing is applied until you Apply.
           </p>
         </div>
         <p className="prov-status" role="status" aria-live="polite" aria-atomic="true"
@@ -270,8 +274,12 @@ export function ProviderSettings({
       </> : <>
       <div className="prov-privacy">
         <p>
-          <strong>External provider.</strong> Only the downscaled preview and prompt are sent
-          directly to {info.name} when you ask.{' '}
+          <strong>External provider.</strong> Only downscaled previews, your numeric adjustment
+          values and statistics, the matching skill guide excerpts and your prompt are sent
+          directly to {info.name} when you ask. A request can inspect the photo, consult the
+          built-in photo-editing guide and compare a rendered suggestion — up to four calls per
+          edit, six when comparing alternatives — which your provider may charge for. Nothing is
+          applied until you Apply.{' '}
           {desktop
             ? 'Your API key is stored in the macOS Keychain, never in this app.'
             : 'API key storage is available in the desktop app.'}

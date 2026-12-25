@@ -8,3 +8,4 @@ export {
   type TraceStatus,
 } from './Trace'
 export { Compare, type CompareProps } from './Compare'
+export { StudioBrand } from './StudioBrand'

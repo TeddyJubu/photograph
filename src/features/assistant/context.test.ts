@@ -62,6 +62,7 @@ class FakeImageData {
 type FakeContext = {
   drawImage: ReturnType<typeof vi.fn>
   putImageData: ReturnType<typeof vi.fn>
+  getImageData: ReturnType<typeof vi.fn>
 }
 
 function installCanvas(toDataUrl: (type: string, quality?: number) => string) {
@@ -69,6 +70,11 @@ function installCanvas(toDataUrl: (type: string, quality?: number) => string) {
   let nextContext: FakeContext | null = {
     drawImage: vi.fn(),
     putImageData: vi.fn(),
+    getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
+      data: new Uint8ClampedArray(w * h * 4),
+      width: w,
+      height: h,
+    })),
   }
   const canvas = {
     width: 0,

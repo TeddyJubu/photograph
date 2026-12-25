@@ -3,8 +3,10 @@ import type { MaskOverlayMode, OpenPhoto } from '../../engine/open'
 import type { ReplayStep } from '../../engine/replay'
 import type { Entry, Snapshot } from '../../storage/library'
 
-export type Tool = 'view' | 'brush' | 'heal' | 'clone' | 'object' | 'eyedropper'
+export type Tool = 'view' | 'pan' | 'brush' | 'heal' | 'clone' | 'object' | 'eyedropper'
 export type ProTab = 'masks' | 'colour' | 'curve' | 'history'
+export type AdjustTab = 'looks' | 'light' | 'color' | 'crop' | 'finish'
+export type CanvasTool = Tool | 'pan'
 export type BrushCursor = { size: number; feather: number; erase: boolean }
 
 type Controls = {
@@ -17,6 +19,13 @@ export type InspectorProps = Controls & {
   intensity: number
   setIntensity: (value: number, preview?: boolean) => void
   enhanced: boolean
+  /** Controlled tab; uncontrolled when omitted. */
+  tab?: AdjustTab
+  setTab?: (tab: AdjustTab) => void
+  onEnhance?: () => void
+  onResetAll?: () => void
+  /** Downsampled edited pixels, repainted after each completed render. */
+  histogram?: { tick: number; read: () => Uint8ClampedArray | null }
 }
 export type LayerViewState = {
   selectedMask: number

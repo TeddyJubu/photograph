@@ -2,19 +2,17 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Button } from '@ui-sdk/react/button'
 import { useShortcut } from '@ui-sdk/react/shortcuts'
-import { ArrowLeft, FolderOpen } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Welcome } from './features/home/Welcome'
 import { extensions, type Photo } from './photos'
-import { Appearance } from './ui/Appearance'
 
 const desktop = isTauri()
 const Viewer = lazy(async () => ({ default: (await import('./features/editor/Viewer')).Viewer }))
 
 export function App() {
   const input = useRef<HTMLInputElement>(null)
+  const appendInput = useRef<HTMLInputElement>(null)
   const [{ photos, id }, setBatch] = useState<{ photos: Photo[]; id: number }>({ photos: [], id: 0 })
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
@@ -24,34 +22,43 @@ export function App() {
     setBatch(previous => ({ photos: items, id: previous.id + 1 }))
   }
 
-  function fromPaths(paths: string[]) {
+  function fromPaths(paths: string[], append = false) {
     const extensionOf = (path: string) => {
       const base = path.split(/[\\/]/).pop() ?? ''
       const dot = base.lastIndexOf('.')
       return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
     }
     const items = paths.filter(path => extensions.includes(extensionOf(path)))
-    if (items.length) show(items.map(path => ({ name: path.split(/[\\/]/).pop() || path, path })))
-    else setError('Choose a supported photo or camera RAW file.')
+    if (!items.length) {
+      if (!append) setError('Choose a supported photo or camera RAW file.')
+      return
+    }
+    const next = items.map(path => ({ name: path.split(/[\\/]/).pop() || path, path }))
+    // Appending keeps the batch id so the viewer stays mounted.
+    if (append) setBatch(previous => ({ ...previous, photos: [...previous.photos, ...next] }))
+    else show(next)
   }
 
-  function fromFiles(files: FileList) {
-    if (files.length) show(Array.from(files, file => ({ name: file.name, file })))
+  function fromFiles(files: FileList, append = false) {
+    if (!files.length) return
+    const next = Array.from(files, file => ({ name: file.name, file }))
+    if (append) setBatch(previous => ({ ...previous, photos: [...previous.photos, ...next] }))
+    else show(next)
   }
 
-  async function choose() {
-    if (!desktop) return input.current?.click()
+  async function choose(append = false) {
+    if (!desktop) return (append ? appendInput : input).current?.click()
     try {
       const paths = await open({ multiple: true, filters: [{ name: 'Photos', extensions }] })
-      if (paths?.length) fromPaths(paths)
+      if (paths?.length) fromPaths(paths, append)
     } catch {
       setError('Could not open the file picker. Try dropping a photo instead.')
     }
   }
 
-  useShortcut(desktop ? null : 'mod+o', choose, { description: 'Open Photos' })
+  useShortcut(desktop ? null : 'mod+o', () => void choose(), { description: 'Open Photos' })
   useShortcut(photos.length ? 'Escape' : null, () => {
-    if (!document.querySelector('dialog[open]')) show([])
+    if (!document.querySelector('dialog[open]') && !document.querySelector('.viewer[data-focus]')) show([])
   })
 
   const wasEditing = useRef(false)
@@ -142,16 +149,14 @@ export function App() {
         if (!desktop) fromFiles(event.dataTransfer.files)
       }}
     >
-      <header data-tauri-drag-region>
-        {photos.length > 0 && <>
-          <Button onClick={() => show([])} title="Back (Esc)"><ArrowLeft /> Back</Button>
-          <Button onClick={choose}><FolderOpen /> Open Photos</Button>
-        </>}
-        <div className="ml-auto flex items-center gap-2"><Appearance /></div>
-      </header>
       <input hidden type="file" multiple ref={input} accept={extensions.map(ext => `.${ext}`).join(',')}
         onChange={event => {
           if (event.target.files) fromFiles(event.target.files)
+          event.target.value = ''
+        }} />
+      <input hidden type="file" multiple ref={appendInput} accept={extensions.map(ext => `.${ext}`).join(',')}
+        onChange={event => {
+          if (event.target.files) fromFiles(event.target.files, true)
           event.target.value = ''
         }} />
       {error && (
@@ -161,8 +166,11 @@ export function App() {
         </div>
       )}
       {photos.length
-        ? <Suspense fallback={<main className="opening"><p role="status">Opening editor…</p></main>}><Viewer key={id} photos={photos} /></Suspense>
-        : <Welcome show={show} open={choose} openSample={(name, url) => show([{ name, url }])} />}
+        ? <Suspense fallback={<main className="opening"><p role="status">Opening editor…</p></main>}>
+          <Viewer key={id} photos={photos}
+            onBack={() => show([])} onOpen={() => void choose()} onImport={() => void choose(true)} />
+        </Suspense>
+        : <Welcome show={show} open={() => choose()} openSample={(name, url) => show([{ name, url }])} />}
       {dragging && <div className="drop" role="status">Drop to open photos</div>}
     </div>
   )

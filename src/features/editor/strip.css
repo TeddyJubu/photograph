@@ -4,13 +4,67 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding: 10px 16px 12px;
+  min-height: var(--studio-strip);
+  padding: 8px var(--studio-inset) 10px;
   color: var(--ink);
-  background: linear-gradient(180deg, var(--surface), var(--paper));
+  background: var(--chrome);
   border-top: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.35;
 }
+
+/* Header: "Photos n/m" + import + nav + culling modes. */
+.film-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.film-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.film-count {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.film-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.film-import:hover { color: var(--ink); }
+.film-import svg { width: 13px; height: 13px; }
+.film-nav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.film-nav .ui-btn { width: 26px; height: 26px; padding: 0; }
+.film-nav .ui-btn svg, .strip-modes .ui-btn svg { width: 15px; height: 15px; }
+.strip-modes { display: flex; align-items: center; gap: 2px; flex: none; }
+.strip-modes .ui-btn { width: 26px; height: 26px; padding: 0; }
+.strip-modes .ui-btn[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* Dashed import tile at the end of the deck. */
+.strip-tile.strip-add .strip-frame {
+  border-style: dashed;
+  display: grid;
+  place-items: center;
+  color: var(--subtle);
+}
+.strip-tile.strip-add .strip-frame svg { width: 18px; height: 18px; }
+.strip-tile.strip-add:hover .strip-frame { color: var(--ink); border-color: var(--line-strong); }
 
 .filmstrip :where(button:not(.ui-btn):not(.ui-chip):not(.ui-icon-toggle)) {
   font: inherit;
@@ -89,7 +143,7 @@
 
 .strip-tile {
   flex: none;
-  width: 78px;
+  width: calc(var(--studio-thumb-w) + 8px);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -102,7 +156,7 @@
   color: var(--muted);
   text-align: left;
   scroll-snap-align: center;
-  transition: background 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  transition: background 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, box-shadow 160ms ease-out;
 }
 
 .strip-tile:hover {
@@ -121,7 +175,7 @@
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  height: var(--studio-thumb-h);
   overflow: hidden;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -141,9 +195,7 @@
   justify-content: center;
   width: 100%;
   height: 100%;
-  background:
-    radial-gradient(circle at 28% 22%, color-mix(in srgb, var(--accent) 22%, var(--glow)), transparent 62%),
-    linear-gradient(135deg, color-mix(in srgb, var(--glow) 70%, var(--paper)), color-mix(in srgb, var(--ink) 12%, var(--paper)));
+  background: var(--mat);
 }
 
 .strip-ext {
@@ -200,7 +252,7 @@
 }
 
 .strip-mark.reject {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .strip-rating-dots {
@@ -210,7 +262,7 @@
   padding: 0 3px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--paper) 82%, transparent);
-  color: var(--accent);
+  color: var(--rating);
   font-size: 9px;
   line-height: 1.35;
   letter-spacing: -1px;
@@ -458,7 +510,7 @@
   background: transparent;
   color: var(--muted);
   text-align: left;
-  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition: background 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out;
 }
 
 .survey-tile:hover {
@@ -534,7 +586,7 @@
 @media (max-width: 760px) {
   .filmstrip {
     gap: 8px;
-    padding: 8px 10px 10px;
+    padding: 8px 12px 10px;
   }
 
   .filmstrip-deck {
@@ -546,14 +598,6 @@
     order: 3;
     flex-basis: 100%;
     padding-bottom: 2px;
-  }
-
-  .strip-tile {
-    width: 70px;
-  }
-
-  .filmstrip {
-    padding: 8px 12px 10px;
   }
 
   .strip-btn {
@@ -606,10 +650,6 @@
 }
 
 @media (max-width: 430px) {
-  .strip-tile {
-    width: 64px;
-  }
-
   .strip-pick .strip-label,
   .strip-reject .strip-label {
     display: none;

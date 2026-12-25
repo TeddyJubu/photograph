@@ -2,18 +2,19 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow, type Theme } from '@tauri-apps/api/window'
 import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { Moon, Sun } from 'lucide-react'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 const key = 'photograph.theme'
-const THEME_COLORS: Record<Theme, string> = { light: '#eeede9', dark: '#111110' }
+const THEME_COLORS: Record<Theme, string> = { light: '#f3f4f5', dark: '#101112' }
 
 function savedTheme(): Theme | null {
   const saved = localStorage.getItem(key)
   return saved === 'light' || saved === 'dark' ? saved : null
 }
 
+// Studio defaults to dark; only an explicit choice switches to light.
 function initialTheme(): Theme {
-  return savedTheme() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  return savedTheme() ?? 'dark'
 }
 
 function syncThemeColor(theme: Theme) {
@@ -37,16 +38,6 @@ export function Appearance() {
       getCurrentWindow().setTheme(theme).then(() => setFailed(false), () => setFailed(true))
     }
   }, [theme])
-
-  // Follow the OS while the person has not picked a theme by hand.
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => {
-      if (!savedTheme()) setTheme(media.matches ? 'dark' : 'light')
-    }
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
 
   return (
     <>

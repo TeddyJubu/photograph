@@ -1,0 +1,88 @@
+/* Non-scrolling viewport wrapper around .mat so the 3D overlay stays pinned
+   to the visible mat viewport and never collides with .mat canvas rules. */
+.mat-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  --playful-k: 0;
+}
+
+.playful-slip, .playful-stage {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Calm caption under the lamp: quiet status, real adjustment, extra detail. */
+.playful-slip:not([hidden]) {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  z-index: 3;
+  top: var(--slip-y);
+  left: var(--slip-x);
+  width: 148px;
+  padding: 0;
+  opacity: var(--playful-k);
+  transform: translate(-50%, -50%);
+  color: var(--ink);
+  text-align: center;
+}
+.mat.darkroom ~ .playful-slip { --ink: #f4f2ee; --muted: #b9bcbf; }
+.playful-slip b {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.playful-slip strong { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.playful-slip span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.playful-slip span:empty { display: none; }
+
+/* Compact zoomed layouts sit the lamp on one quiet charcoal shelf. */
+[data-compact][data-playful] .playful-stage::before {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  width: 234px;
+  height: 70px;
+  border-radius: 12px;
+  background: #22252a;
+  opacity: var(--playful-k);
+}
+[data-compact] .playful-slip:not([hidden]) {
+  justify-items: start;
+  text-align: left;
+  line-height: 1.25;
+  color: #f4f2ee;
+}
+.playful-slip strong { text-wrap: balance; }
+[data-compact] .playful-slip b, [data-compact] .playful-slip span { color: #b9bcbf; }
+
+.playful-stage {
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.playful-stage canvas.playful-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: var(--playful-k);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playful-slip:not([hidden]), .playful-stage { display: none; }
+}
