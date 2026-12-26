@@ -56,7 +56,7 @@ export function App() {
     }
   }
 
-  useShortcut(desktop ? null : 'mod+o', () => void choose(), { description: 'Open Photos' })
+  useShortcut(desktop ? null : 'mod+o', () => void choose(), { description: 'Open photos' })
   useShortcut(photos.length ? 'Escape' : null, () => {
     if (!document.querySelector('dialog[open]') && !document.querySelector('.viewer[data-focus]')) show([])
   })
@@ -82,7 +82,7 @@ export function App() {
       try {
         const paths = await invoke<string[]>('take_opened')
         if (live && paths.length) fromPaths(paths)
-      } catch { setError('Could not receive Finder photos. Use Open Photos instead.') }
+      } catch { setError('Could not receive Finder photos. Use Open photos instead.') }
     }
     // Listen before draining: a file opened during startup is either queued
     // already or triggers the listener, never lost between the two.
@@ -130,7 +130,7 @@ export function App() {
     const listener = desktop && getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
       setDragging(payload.type === 'enter' || payload.type === 'over')
       if (payload.type === 'drop') fromPaths(payload.paths)
-    }).catch(() => setError('Finder drop is unavailable. Use Open Photos instead.'))
+    }).catch(() => setError('Finder drop is unavailable. Use Open photos instead.'))
     return () => {
       window.removeEventListener('paste', paste)
       if (listener) void listener.then(unlisten => unlisten?.())

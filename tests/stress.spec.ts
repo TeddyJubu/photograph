@@ -104,7 +104,7 @@ test.describe('full-size synthetic RAW stress', () => {
 
     const dng = makeSyntheticDng(STRESS_WIDTH, STRESS_HEIGHT)
     await page.goto('/')
-    await expect(button(page, 'Open Photos')).toBeVisible()
+    await expect(button(page, 'Open photos')).toBeVisible()
 
     await page.locator('.app > input[type=file]').first().setInputFiles({
       name: STRESS_FILENAME,
@@ -113,7 +113,7 @@ test.describe('full-size synthetic RAW stress', () => {
     })
 
     const status = page.locator('.statusbar [role=status]')
-    await expect(status).toContainText(`${STRESS_WIDTH} × ${STRESS_HEIGHT} RAW`, { timeout: OPEN_TIMEOUT })
+    await expect(status).toContainText(`${STRESS_WIDTH} × ${STRESS_HEIGHT} · RAW`, { timeout: OPEN_TIMEOUT })
     await expect(status).not.toContainText('Camera preview only')
     expect(wasm).toContain('/lib/flashraw/flashraw_simd.wasm')
 
@@ -136,12 +136,12 @@ test.describe('full-size synthetic RAW stress', () => {
     await expect(button(page, 'Undo')).toBeEnabled()
     await expect(page.locator('.studio-file .studio-badge')).toBeVisible()
     await expect.poll(() => canvasHash(page), { timeout: 60_000 }).not.toBe(before)
-    await expect(status).toContainText(`${STRESS_WIDTH} × ${STRESS_HEIGHT} RAW`)
+    await expect(status).toContainText(`${STRESS_WIDTH} × ${STRESS_HEIGHT} · RAW`)
     await expect(status).not.toContainText('Camera preview only')
 
     await button(page, 'Back').click()
     await expect(page.locator('.welcome')).toBeVisible()
-    await expect(button(page, 'Open Photos')).toBeVisible()
+    await expect(button(page, 'Open photos')).toBeVisible()
     await expect(page.locator('.bench canvas[role=img]')).toHaveCount(0)
     expect(external).toEqual([])
     expect(pageErrors).toEqual([])

@@ -114,7 +114,7 @@ export function Viewer({ photos, onBack, onOpen, onImport }: { photos: Photo[] }
       image?.close()
       image = undefined
       setError(reason instanceof Error && reason.name === 'Error' ? reason.message :
-        'Cannot open this photo. Check the file or reopen the original with Open Photos.')
+        'Cannot open this photo. Check the file or reopen the original with Open photos.')
     })
     return () => { controller.abort(); image?.close() }
   }, [photo])
