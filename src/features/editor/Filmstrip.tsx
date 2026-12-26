@@ -5,15 +5,15 @@ import {
   Columns2,
   Flag,
   LayoutGrid,
+  Plus,
   LoaderCircle,
-  Star,
   Trophy,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { focusScore } from '../../engine/analysis/assist'
 import { openPhoto, type OpenPhoto } from '../../engine/open'
 import { rawExtensions, type Photo } from '../../photos'
-import { Button, Chip, IconButton, IconToggle } from '../../ui'
+import { Button, IconButton } from '../../ui'
 import './strip.css'
 
 type FilmstripProps = {
@@ -24,6 +24,8 @@ type FilmstripProps = {
   flag: number
   rate: (rating: number, flag: number) => void
   notify: (message: string) => void
+  /** Appends photos to the open batch. */
+  onImport?: () => void
 }
 
 type Mode = 'browse' | 'compare' | 'survey'
@@ -104,7 +106,7 @@ function Thumb({ photo }: { photo: Photo }) {
   )
 }
 
-export function Filmstrip({ photos, index, select, rating, flag, rate, notify }: FilmstripProps) {
+export function Filmstrip({ photos, index, select, rating, flag, notify, onImport }: FilmstripProps) {
   const [mode, setMode] = useState<Mode>('browse')
   const [candidate, setCandidate] = useState(-1)
   const [ranking, setRanking] = useState(false)
@@ -285,11 +287,16 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
         if (event.key === ' ' && (event.target as HTMLElement).closest('button')) event.stopPropagation()
       }}
     >
-      <div className="filmstrip-deck">
-        <div className="strip-nav">
+      <div className="film-head">
+        <span className="film-title">Photos <span className="film-count" title={`Photo ${index + 1} of ${count}`}>{index + 1} / {count}</span></span>
+        {onImport && (
+          <button type="button" className="film-import" onClick={onImport}>
+            <Plus aria-hidden="true" />Import photos
+          </button>
+        )}
+        <span className="film-nav">
           {count > 1 && (
             <IconButton
-              variant="default"
               className="strip-nav-btn"
               aria-label="Previous photo"
               title="Previous photo (←)"
@@ -299,12 +306,8 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
               <ChevronLeft aria-hidden="true" />
             </IconButton>
           )}
-          <span className="strip-count" title={`Photo ${index + 1} of ${count}`}>
-            {index + 1} / {count}
-          </span>
           {count > 1 && (
             <IconButton
-              variant="default"
               className="strip-nav-btn"
               aria-label="Next photo"
               title="Next photo (→)"
@@ -314,8 +317,30 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
               <ChevronRight aria-hidden="true" />
             </IconButton>
           )}
+        </span>
+        <div className="strip-modes" role="group" aria-label="Culling views">
+          <IconButton
+            aria-pressed={mode === 'compare'}
+            disabled={count < 2}
+            aria-label="Compare photos"
+            title={count < 2 ? 'Compare needs at least two photos' : 'Compare current photo with another'}
+            onClick={() => showCompare(mode !== 'compare')}
+          >
+            <Columns2 aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            aria-pressed={mode === 'survey'}
+            disabled={count < 2}
+            aria-label="Survey photos"
+            title={count < 2 ? 'Survey needs at least two photos' : 'Survey the batch and rank by focus'}
+            onClick={() => showSurvey(mode !== 'survey')}
+          >
+            <LayoutGrid aria-hidden="true" />
+          </IconButton>
         </div>
+      </div>
 
+      <div className="filmstrip-deck">
         <div className="strip-thumbs" role="group" aria-label="Photos">
           {photos.map((photo, i) => {
             const active = i === index
@@ -349,80 +374,13 @@ export function Filmstrip({ photos, index, select, rating, flag, rate, notify }:
               </button>
             )
           })}
+          {onImport && (
+            <button type="button" className="strip-tile strip-add" aria-label="Import photos" title="Import photos" onClick={onImport}>
+              <span className="strip-frame"><Plus aria-hidden="true" /></span>
+              <span className="strip-name" aria-hidden="true">Add</span>
+            </button>
+          )}
         </div>
-
-        <div className="strip-modes" role="group" aria-label="Culling views">
-          <Chip
-            className="strip-btn strip-mode-btn"
-            pressed={mode === 'compare'}
-            disabled={count < 2}
-            aria-label="Compare photos"
-            title={count < 2 ? 'Compare needs at least two photos' : 'Compare current photo with another'}
-            onPressedChange={showCompare}
-          >
-            <Columns2 aria-hidden="true" />
-            <span className="strip-label">Compare</span>
-          </Chip>
-          <Chip
-            className="strip-btn strip-mode-btn"
-            pressed={mode === 'survey'}
-            disabled={count < 2}
-            aria-label="Survey photos"
-            title={count < 2 ? 'Survey needs at least two photos' : 'Survey the batch and rank by focus'}
-            onPressedChange={showSurvey}
-          >
-            <LayoutGrid aria-hidden="true" />
-            <span className="strip-label">Survey</span>
-          </Chip>
-        </div>
-      </div>
-
-      <div className="filmstrip-cull" role="group" aria-label="Culling controls">
-        <div className="strip-flags" role="group" aria-label="Pick or reject">
-          <Chip
-            className="strip-btn strip-pick"
-            pressed={clampedFlag === 1}
-            aria-label="Pick"
-            aria-keyshortcuts="P"
-            title="Pick (P)"
-            onPressedChange={next => rate(clampedRating, next ? 1 : 0)}
-          >
-            <Flag aria-hidden="true" />
-            <span className="strip-label">Pick</span>
-          </Chip>
-          <Chip
-            className="strip-btn strip-reject"
-            pressed={clampedFlag === -1}
-            aria-label="Reject"
-            aria-keyshortcuts="X"
-            title="Reject (X)"
-            onPressedChange={next => rate(clampedRating, next ? -1 : 0)}
-          >
-            <CircleX aria-hidden="true" />
-            <span className="strip-label">Reject</span>
-          </Chip>
-        </div>
-
-        <div className="strip-stars" role="group" aria-label="Rating">
-          {[1, 2, 3, 4, 5].map(n => (
-            <IconToggle
-              key={n}
-              className="strip-star"
-              pressed={clampedRating >= n}
-              aria-label={`${n} star${n === 1 ? '' : 's'}`}
-              aria-keyshortcuts={String(n)}
-              title={`${clampedRating === n ? 'Clear' : 'Rate'} ${n} star${n === 1 ? '' : 's'}`}
-              onPressedChange={() => rate(clampedRating === n ? 0 : n, clampedFlag)}
-            >
-              <Star aria-hidden="true" fill={clampedRating >= n ? 'currentColor' : 'none'} />
-            </IconToggle>
-          ))}
-        </div>
-
-        <span className="strip-flag-state" aria-hidden="true">
-          {clampedFlag === 1 ? 'Picked' : clampedFlag === -1 ? 'Rejected' : 'Unflagged'}
-        </span>
-        <span className="strip-hint" aria-hidden="true">P pick · X reject · 1–5 stars</span>
       </div>
 
       {mode === 'compare' && count > 1 && candidate >= 0 && photos[candidate] && (

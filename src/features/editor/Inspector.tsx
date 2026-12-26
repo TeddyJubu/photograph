@@ -47,14 +47,15 @@ import {
 } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import { cloneRecipe } from '../../engine/replay'
-import type { InspectorProps } from './contract'
+import type { AdjustTab, InspectorProps } from './contract'
+import { histFrom, paintHistogram } from './histogram'
 import { Button, Chip, IconButton, IconToggle, Note, Section, Slider, Swatch } from '../../ui'
 import './inspector.css'
 
 type Change = InspectorProps['change']
 type Notify = InspectorProps['notify']
 type Crop = [number, number, number, number]
-type TabId = 'looks' | 'light' | 'color' | 'crop' | 'finish'
+type TabId = AdjustTab
 type ThumbJob = { id: string; look?: string; recipe?: Recipe }
 
 const THUMB_LONG = 168
@@ -1210,8 +1211,21 @@ function FinishPanel({ image, recipe, change, notify }: PanelBase) {
   )
 }
 
-export function Inspector({ image, recipe, change, notify, intensity, setIntensity, enhanced }: InspectorProps) {
-  const [tab, setTab] = useState<TabId>('looks')
+export function Inspector({ image, recipe, change, notify, intensity, setIntensity, enhanced,
+    tab: tabProp, setTab: setTabProp, onEnhance, onResetAll, histogram }: InspectorProps) {
+  const [ownTab, setOwnTab] = useState<TabId>('looks')
+  const tab = tabProp ?? ownTab
+  const setTab = setTabProp ?? setOwnTab
+  // Live histogram of the downsampled edited canvas; painted only while the
+  // panel is visible, on each completed render.
+  const histRef = useRef<HTMLCanvasElement>(null)
+  const histTick = histogram?.tick ?? 0
+  useEffect(() => {
+    const cv = histRef.current
+    const pixels = histogram?.read()
+    if (!cv || !pixels) return
+    paintHistogram(cv, histFrom(pixels))
+  }, [histTick, histogram])
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const thumbsRef = useRef<Record<string, string>>({})
   const recipeRef = useRef(recipe)
@@ -1379,6 +1393,12 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
 
   return (
     <div className="insp-panel ui-panel">
+      <div className="insp-head">
+        <h2 className="insp-title">Adjustments</h2>
+        {onResetAll && <button className="insp-reset" type="button" onClick={onResetAll}>Reset all</button>}
+      </div>
+      {histogram && <canvas ref={histRef} className="insp-histogram" width={268} height={64} role="img" aria-label="RGB histogram" />}
+      {onEnhance && <Button variant="default" className="insp-auto" onClick={onEnhance}><Sparkles aria-hidden="true" />Auto enhance</Button>}
       <section className="insp-enhance" data-active={enhanced || undefined} aria-label="Enhancement intensity">
         <div className="insp-enhance-head">
           <span className="insp-enhance-title"><Sparkles aria-hidden="true" /> Enhance</span>

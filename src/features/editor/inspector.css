@@ -809,3 +809,44 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Panel head: title, histogram, actions ---------- */
+.insp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px var(--studio-inset) 6px;
+}
+.insp-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.insp-reset {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+}
+.insp-reset:hover { color: var(--ink); background: var(--hover); }
+.insp-histogram {
+  display: block;
+  width: calc(100% - 2 * var(--studio-inset));
+  height: 64px;
+  margin: 4px var(--studio-inset) 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+}
+.insp-auto {
+  width: calc(100% - 2 * var(--studio-inset));
+  margin: 0 var(--studio-inset) 10px;
+  justify-content: center;
+  gap: 8px;
+}

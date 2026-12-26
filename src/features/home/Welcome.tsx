@@ -10,7 +10,8 @@ import { extensions, type Photo } from '../../photos'
 import { reopen } from '../../storage/edits'
 import { listEntries, type Entry } from '../../storage/library'
 import { pickFolder } from '../../storage/native'
-import { Button, IconButton } from '../../ui'
+import { Button, IconButton, StudioBrand } from '../../ui'
+import { Appearance } from '../../ui/Appearance'
 import './home.css'
 
 const samples = [
@@ -339,17 +340,24 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
   }
 
   return (
-    <main className="welcome">
+    <main className="welcome home">
+      <header className="studio-header" data-tauri-drag-region>
+        <StudioBrand />
+        <span className="studio-drag" data-tauri-drag-region />
+        <Appearance />
+      </header>
+      <div className="home-body">
       <section className="invite">
-        <img className="mark" src="/icon.png" alt="" width={64} height={64} />
-        <h1>Photograph</h1>
-        <p>Drop a photo anywhere to get started.</p>
-        <Button variant="primary" className="open" onClick={open} aria-keyshortcuts={hint.ariaKeyshortcuts}>
-          <FolderOpen aria-hidden="true" /> Open Photos <kbd aria-hidden="true">{hint.text}</kbd>
-        </Button>
-        <Button className="link-folder" onClick={linkFolder}>
-          <FolderPlus aria-hidden="true" /> Link Folder
-        </Button>
+        <h1>Open a photo</h1>
+        <p>Drop files anywhere to start, or pick from your library.</p>
+        <div className="invite-actions">
+          <Button variant="primary" className="open" onClick={open} aria-keyshortcuts={hint.ariaKeyshortcuts}>
+            <FolderOpen aria-hidden="true" /> Open photos <kbd aria-hidden="true">{hint.text}</kbd>
+          </Button>
+          <Button className="link-folder" onClick={linkFolder}>
+            <FolderPlus aria-hidden="true" /> Link folder
+          </Button>
+        </div>
         {folderNotice && (
           <p className="folder-status" role={folderNotice.tone === 'error' ? 'alert' : 'status'}>
             {folderNotice.text}
@@ -481,6 +489,7 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
         </section>
       </div>
 
+      </div>
       <footer><LockKeyhole aria-hidden="true" /> Your originals stay private and unchanged on this device.</footer>
     </main>
   )

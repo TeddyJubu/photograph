@@ -1,19 +1,22 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import { ArrowLeft, ArrowUp, Crosshair, Settings, Sparkles, Square, Undo2, Wand2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Crosshair, Plus, Settings, Sparkles, Square, Undo2, Wand2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { fixRecipe } from '../../engine/analysis/enhance'
 import { EngineSession } from '../../engine/gl/engine'
 import { MAX_MASKS, type Mask, type Recipe } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import type { ProProps } from '../editor/contract'
-import { Button, IconButton } from '../../ui'
+import { Button, Chip, IconButton } from '../../ui'
 import { stageLabel, type AgentActivity } from './activity'
-import { parseCards, PhotoSuggestion, systemPrompt, type Card } from './cards'
-import { applicableDelta, describePoint, limits, snapshot, suggestion, withSelection, type Delta } from './context'
+import { PhotoSuggestion, type Card } from './cards'
+import { applicableDelta, editRecipe, limits, suggestion, withSelection, type Delta } from './context'
+import { guidedEdit } from './guided'
+import { SuggestedLooks, type LocalPick } from './SuggestedLooks'
 import { Suggestion, Suggestions } from './elements/Suggestion'
 import { ProviderSettings } from './ProviderSettings'
 import { DEFAULT_PROVIDER, isCliProvider, isProvider, providers, type Provider } from './providers'
 import { RunTrace, type Run } from './RunTrace'
+import { playfulDirector } from '../playful/director'
 import './assistant.css'
 import './elements/elements.css'
 
@@ -30,17 +33,6 @@ function storedChoice(): { provider: Provider; model: string } {
   return { provider: DEFAULT_PROVIDER, model: providers[DEFAULT_PROVIDER].model }
 }
 
-// Keep cards actionable for the selected mask: drop unsupported channels and
-// omit suggestions that would otherwise become a vibrance-only no-op.
-function targetCards(cards: Card[], selection?: Mask): Card[] {
-  if (!selection) return cards
-  return cards.flatMap(card => {
-    const delta = applicableDelta(card.delta, selection)
-    if (Object.keys(card.delta).length > 0 && Object.keys(delta).length === 0) return []
-    return [{ ...card, delta }]
-  })
-}
-
 /** One exchange in the chat: what was asked, and the reply with its cards. */
 type Turn = {
   id: number
@@ -51,6 +43,8 @@ type Turn = {
   note?: string
   /** The area the request targeted. Cleared, with the cards' edits, once the recipe moves on. */
   selection?: Mask
+  /** Per-card area approved by review: a created mask or the request's selection. */
+  areas?: (Mask | undefined)[]
   /** Bumped when the cards are rebuilt so their slider state resets. */
   rev: number
 }
@@ -66,9 +60,17 @@ type Props = {
   undo: () => void
   /** Mirrors what the assistant is doing so the viewer can animate the photo. */
   onActivity?: (activity?: AgentActivity) => void
+  /** Lightweight pre-roll cue for card hover/slider preview (never fires for Point-and-Say highlight). */
+  onCue?: (next?: Recipe) => void
+  /** Fires when Point-and-Say creates or clears a target mask selection. */
+  onSelect?: (info: { u: number; v: number; kind?: string } | null) => void
+  /** Fires when a run concludes with an error or stop. */
+  onOutcome?: (outcome: 'done' | 'error' | 'stopped') => void
+  /** Imports additional photos into the open batch. */
+  onImport?: () => void
 }
 
-export function Assistant({ image, recipe, point, aiming, aim, preview, apply, undo, onActivity }: Props) {
+export function Assistant({ image, recipe, point, aiming, aim, preview, apply, undo, onActivity, onCue, onSelect, onOutcome, onImport }: Props) {
   const [{ provider, model }, setChoice] = useState(storedChoice)
   const [keySaved, setKeySaved] = useState<boolean>()
   const [settings, setSettings] = useState(false)
@@ -79,6 +81,11 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   const [selection, setSelection] = useState<Mask>()
   const [target, setTarget] = useState<{ u: number; v: number }>()
   const [last, setLast] = useState<Recipe>()
+  // A persistent, uncommitted local preview (suggested look or quick chip).
+  // Shows in the mat with a Cancel/Apply bar; nothing is sent to a model.
+  const [local, setLocal] = useState<LocalPick | null>(null)
+  const [playfulOn, setPlayfulOn] = useState(() => playfulDirector.getSnapshot().enabled)
+  const [canAnimate, setCanAnimate] = useState(() => playfulDirector.getSnapshot().active)
   const active = useRef<symbol | null>(null)
   const seq = useRef(0)
   const thread = useRef<HTMLDivElement>(null)
@@ -89,11 +96,28 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     : `Add your ${scope.name} API key to start.`
   const desktop = isTauri()
 
-  const working = busy ? turns.find(turn => turn.run && !turn.run.outcome)?.run : undefined
+  useEffect(() => playfulDirector.subscribe(snap => {
+    setPlayfulOn(snap.enabled)
+    setCanAnimate(snap.active)
+  }), [])
+
+  const activeTurn = busy ? turns.find(turn => turn.run && !turn.run.outcome) : undefined
+  const working = activeTurn?.run
   useEffect(() => {
-    onActivity?.(working && { stage: working.stage, started: working.started, label: stageLabel(working.stage, scope.name) })
-  }, [working?.stage, working?.started, scope.name])
-  useEffect(() => () => onActivity?.(undefined), [])
+    onActivity?.(working && {
+      stage: working.stage,
+      started: working.started,
+      cards: activeTurn?.cards.length,
+      label: working.detail || stageLabel(working.stage, scope.name),
+      target: selection ? target : undefined,
+      selectionKind: selection ? 'object' : undefined,
+    })
+  }, [working?.stage, working?.detail, working?.started, activeTurn?.cards.length, scope.name, target?.u, target?.v, !!selection])
+  useEffect(() => () => {
+    onCue?.()
+    onActivity?.(undefined)
+    playfulDirector.cancel()
+  }, [])
 
   useEffect(() => {
     try {
@@ -116,8 +140,13 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   // Follow the conversation as it streams, unless the user scrolled up to read.
   useEffect(() => {
     const el = thread.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
+    if (el && pinned.current && (turns.length || last === recipe)) el.scrollTop = el.scrollHeight
   }, [turns, settings, last])
+
+  useEffect(() => {
+    const el = thread.current
+    if (el && local) el.scrollTop = el.scrollHeight
+  }, [local])
 
   function stop() {
     if (active.current) {
@@ -132,20 +161,32 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
 
   // A new photo starts a new conversation.
   useEffect(() => {
+    stop()
+    setBusy(false)
     setTurns([])
     setLast(undefined)
     setNotice('')
+    setLocal(null)
   }, [image])
 
-  // Once the recipe changes, a targeted area is part of it: cards that would add
-  // that mask again become text only. Plain adjustments stay applicable.
+  // Reviewed edits and selections belong to the old recipe. Only untargeted
+  // offline adjustments can be reused without a new review.
   useEffect(() => {
     setSelection(undefined)
+    onSelect?.(null)
+    onCue?.()
     setTarget(undefined)
     setBusy(false)
+    setLocal(null)
     markStopped()
-    setTurns(list => list.map(turn => turn.selection
-      ? { ...turn, selection: undefined, rev: turn.rev + 1, cards: turn.cards.map(card => ({ ...card, delta: {} })) } : turn))
+    setTurns(list => list.map(turn => {
+      const stale = turn.selection || turn.areas?.length
+      if (!stale) return turn
+      return {
+        ...turn, selection: undefined, areas: undefined, rev: turn.rev + 1,
+        cards: turn.cards.map(card => ({ ...card, delta: {}, tool: undefined })),
+      }
+    }))
     aim(false)
     return stop
   }, [recipe])
@@ -170,6 +211,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
       setTarget({ u: point.u, v: point.v })
       setNotice('')
       aim(false)
+      onSelect?.({ u: point.u, v: point.v, kind: 'object' })
       preview(suggestion(withSelection(recipe, mask), { exposure: 0.9 }, mask))
     } catch {
       clearSelection()
@@ -180,13 +222,33 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   function clearSelection() {
     setSelection(undefined)
     setTarget(undefined)
+    onSelect?.(null)
     preview()
   }
 
-  function edit(delta: Delta, area?: Mask) {
-    return area
-      ? suggestion(withSelection(recipe, area), applicableDelta(delta, area), area)
-      : suggestion(recipe, delta)
+  // Selecting a look/chip previews it persistently; Apply commits, Cancel
+  // restores. Reused after either path — a pick never writes history.
+  function pickLocal(pick: LocalPick) {
+    setNotice('')
+    setLocal(pick)
+    onCue?.(pick.next)
+    preview(pick.next)
+  }
+  function cancelLocal() {
+    setLocal(null)
+    onCue?.()
+    preview()
+  }
+  function applyLocal() {
+    if (!local) return
+    stop()
+    setLast(local.next)
+    setNotice('')
+    const label = `Local: ${local.label}`
+    const next = local.next
+    setLocal(null)
+    onCue?.()
+    apply(next, label)
   }
 
   function addTurn(turn: Omit<Turn, 'id' | 'rev'>) {
@@ -208,6 +270,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
       return
     }
     setNotice('')
+    playfulDirector.playBalance(target)
     addTurn({
       prompt: 'Balance light and color', provider: 'This Mac', selection,
       note: 'Calculated on this device without a model.',
@@ -225,52 +288,55 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     const token = active.current = Symbol()
     const started = Date.now()
     const area = selection, spot = target
-    const id = addTurn({ prompt: text0, provider: scope.name, selection: area, cards: [], run: { started, stage: 'capture', text: '' } })
+    const id = addTurn({
+      prompt: text0, provider: scope.name, selection: area, cards: [],
+      run: { started, stage: 'capture', detail: 'Capturing the photo', steps: ['Capturing the photo'] },
+    })
     const update = (patch: Partial<Turn>, run?: Partial<Run>) => {
       if (active.current !== token) return
-      setTurns(list => list.map(turn => turn.id !== id ? turn
-        : { ...turn, ...patch, run: run && turn.run ? { ...turn.run, ...run } : turn.run }))
+      setTurns(list => list.map(turn => {
+        if (turn.id !== id) return turn
+        const merged = run && turn.run
+          ? {
+              ...turn.run, ...run,
+              steps: run.detail && run.detail !== turn.run.detail ? [...turn.run.steps, run.detail] : turn.run.steps,
+            }
+          : turn.run
+        return { ...turn, ...patch, run: merged }
+      }))
     }
     setPrompt('')
     setBusy(true)
     setNotice('')
+    setLocal(null)
+    onCue?.()
     preview()
-    let text = ''
-    const stream = new Channel<string>()
-    stream.onmessage = chunk => {
-      if (active.current !== token || text.length >= 32768) return
-      const first = !text
-      text += chunk
-      update({ cards: targetCards(parseCards(text, true), area) }, first ? { stage: 'write', firstAt: since(started), text } : { text })
-    }
     try {
-      // Include the selected mask in the effective recipe so the bounded context
-      // counts it. Snapshot still renders with sel:-1 and sends no mask bytes.
-      const { jpeg, context } = await snapshot(image, withSelection(recipe, area))
-      if (active.current !== token) return
-      update({}, { stage: 'wait' })
-      const pointText = describePoint(spot)
-      const targetText = area
-        ? `\nTarget: selected object only. Do not adjust vibrance.${pointText ? `\n${pointText}` : ''}`
-        : ''
-      await invoke('assist', {
-        provider, model: model.trim(), system: systemPrompt(), jpeg, stream,
-        prompt: `${text0}\nCurrent adjustments: ${context}${targetText}`,
+      const result = await guidedEdit({
+        image, recipe, area, spot, request: text0,
+        active: () => active.current === token,
+        progress: p => update({}, p),
+        ask: async args => {
+          let text = ''
+          const stream = new Channel<string>()
+          stream.onmessage = chunk => {
+            if (active.current === token) text = (text + chunk).slice(0, 32768)
+          }
+          await invoke('assist', { provider, model: model.trim(), ...args, stream })
+          return text
+        },
       })
       if (active.current !== token) return
-      const parsed = parseCards(text, false)
-      const cards = targetCards(parsed, area)
-      update({
-        cards,
-        note: cards.length ? undefined : parsed.length
-          ? 'Vibrance cannot be adjusted on a selected area. Ask for another change.'
-          : 'No usable suggestion came back. Try rephrasing, or another model in settings.',
-      }, { outcome: 'done', finished: since(started) })
+      update({ cards: result.cards, areas: result.areas, note: result.note },
+        { outcome: 'done', finished: since(started) })
+      onOutcome?.('done')
     } catch (reason) {
+      if (active.current !== token) return
       // CLI errors are fixed, user-safe messages from the desktop backend.
       update({ note: scope.cli && typeof reason === 'string' ? reason
         : 'Request failed. Check the provider, model and API key in settings.' },
         { outcome: 'error', finished: since(started) })
+      onOutcome?.('error')
     } finally {
       if (active.current === token) {
         active.current = null
@@ -291,13 +357,37 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
   return <section className="assistant" aria-label="Photo assistant">
     <header className="assistant-head">
       {settings && <IconButton aria-label="Back to chat" title="Back to chat" onClick={() => setSettings(false)}><ArrowLeft /></IconButton>}
-      <h2>{settings ? 'Settings' : 'Assistant'}</h2>
-      {!settings && <span className="assistant-model" title={model}>{scope.name}</span>}
+      {!settings && <span className="assistant-orb" aria-hidden="true"><Sparkles /></span>}
+      <div className="assistant-heading">
+        <h2>{settings ? 'Settings' : 'Photograph Assistant'}</h2>
+        {!settings && <span className="assistant-model" title={desktop ? `${scope.name} · ${model}` : undefined}>
+          {desktop ? scope.name : 'Local tools'}
+        </span>}
+      </div>
       {!settings && <IconButton className="assistant-gear" aria-label="Assistant settings" title="Settings"
-        onClick={() => setSettings(true)}><Settings /></IconButton>}
+        onClick={() => { cancelLocal(); setSettings(true) }}><Settings /></IconButton>}
     </header>
 
     {settings ? <div className="assistant-settings">
+      <section className="playful-setting" aria-label="Appearance">
+        <div className="playful-setting-copy">
+          <strong>Playful edits</strong>
+          <span>A small lamp responds to Enhance, suggestions and larger adjustments.</span>
+          {canAnimate && <button type="button" className="workshop-demo" onClick={() => playfulDirector.playBalance(undefined, true)}
+            disabled={busy}>Preview animation</button>}
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={playfulOn}
+          aria-label="Playful edits"
+          className="playful-switch"
+          data-checked={playfulOn || undefined}
+          onClick={() => playfulDirector.setEnabled(!playfulOn)}
+        >
+          <span className="playful-switch-thumb" aria-hidden="true" />
+        </button>
+      </section>
       <ProviderSettings provider={provider} model={model} disabled={busy} onKeyChange={setKeySaved} onChange={(p, m) => {
         if (p !== provider) {
           stop()
@@ -312,12 +402,31 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
       }}>
         {!turns.length && <div className="assistant-empty">
-          <span className="assistant-empty-icon" aria-hidden="true"><Sparkles /></span>
-          <strong>Ask about this photo</strong>
-          <p>Each message shares a 768 px preview and your current adjustments with {scope.name}. Suggestions show up as cards you can preview and apply.</p>
+          <strong className="assistant-hello">Let’s make it yours.</strong>
+          <p>Ask for an edit, pick a suggested look, or use a quick edit — everything previews first and only Apply saves changes.</p>
+          <SuggestedLooks image={image} recipe={recipe} selected={local?.id} disabled={busy || !!selection} onPick={pickLocal} />
+          {selection && <p className="assistant-note-line">Suggested looks are unavailable on a selected area.</p>}
+          <div className="quick-chips" aria-label="Quick edits">
+            <Chip disabled={busy} onPressedChange={balance}><Wand2 aria-hidden="true" />Auto-balance offline</Chip>
+            <Chip disabled={busy || !!selection} onPressedChange={() => pickLocal({ id: 'warmer', label: 'Warmer',
+              next: editRecipe(recipe, {}, { temp: 6 }) })}>Warmer</Chip>
+            <Chip disabled={busy || !!selection} onPressedChange={() => pickLocal({ id: 'brighter', label: 'Brighter',
+              next: editRecipe(recipe, {}, { exposure: 0.25 }) })}>Brighten</Chip>
+            <Chip disabled={busy || !!selection} onPressedChange={() => pickLocal({ id: 'tealhour', label: 'Teal Hour',
+              next: editRecipe(recipe, { tool: { type: 'look', id: 'tealhour', amount: 70 } }, {}) })}>Cinematic</Chip>
+          </div>
           {blocked && <p className="assistant-blocked">{blocked}
             {desktop && <Button size="sm" onClick={() => setSettings(true)}><Settings aria-hidden="true" />Open settings</Button>}
           </p>}
+          <details className="more-requests">
+            <summary>More requests</summary>
+            <Suggestions aria-label="Suggested requests">
+              {PROMPTS.map(text => <Suggestion key={text} suggestion={text} disabled={busy || !desktop} onClick={next => {
+                setPrompt(next)
+                void send(next)
+              }} />)}
+            </Suggestions>
+          </details>
         </div>}
         {turns.map(turn => <article key={turn.id} className="chat-turn">
           <div className="chat-user">
@@ -327,27 +436,41 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
           <div className="chat-reply">
             {turn.run && <RunTrace run={turn.run} name={turn.provider} cards={turn.cards.length} />}
             {turn.note && <p className="chat-note">{turn.note}</p>}
-            {turn.cards.map((card, i) => <PhotoSuggestion key={`${turn.rev}:${i}:${card.title}`} card={card}
-              streaming={!!turn.run && !turn.run.outcome}
-              preview={delta => {
-                if (turn.selection && delta && !Object.keys(applicableDelta(delta, turn.selection)).length) return preview()
-                preview(delta ? edit(delta, turn.selection) : undefined)
-              }}
-              apply={delta => {
-                const patch = turn.selection ? applicableDelta(delta, turn.selection) : delta
-                if (turn.selection && !Object.keys(patch).length) {
-                  setNotice('Vibrance cannot be adjusted on a selected area.')
-                  return
-                }
-                const next = edit(patch, turn.selection)
-                stop()
-                setLast(next)
-                setNotice('')
-                apply(next, `AI: ${card.title}`)
-              }} />)}
+            {turn.cards.map((card, i) => {
+              const area = turn.areas?.[i] ?? turn.selection
+              return <PhotoSuggestion key={`${turn.rev}:${i}:${card.title}`} card={card}
+                streaming={!!turn.run && !turn.run.outcome}
+                preview={delta => {
+                  if (area && delta && !Object.keys(applicableDelta(delta, area)).length && !card.tool) {
+                    onCue?.(undefined)
+                    return preview()
+                  }
+                  const next = delta ? editRecipe(recipe, card, delta, area) : undefined
+                  onCue?.(next)
+                  preview(next)
+                }}
+                apply={delta => {
+                  const patch = area ? applicableDelta(delta, area) : delta
+                  if (area && !card.tool && !Object.keys(patch).length) {
+                    setNotice('Vibrance cannot be adjusted on a selected area.')
+                    return
+                  }
+                  const next = editRecipe(recipe, card, patch, area)
+                  stop()
+                  setLast(next)
+                  setNotice('')
+                  apply(next, `AI: ${card.title}`)
+                }} />
+            })}
           </div>
         </article>)}
         {last === recipe && <Button size="sm" className="chat-undo" onClick={undo}><Undo2 aria-hidden="true" />Undo suggestion</Button>}
+        {local && <div className="local-preview" role="group" aria-label="Local preview">
+          <span className="local-badge">Preview</span>
+          <span className="truncate">{local.label}</span>
+          <Button size="sm" variant="ghost" onClick={cancelLocal}>Cancel</Button>
+          <Button size="sm" variant="primary" onClick={applyLocal}>Apply</Button>
+        </div>}
       </div>
 
       <form className="chat-composer" onSubmit={submit}>
@@ -355,14 +478,9 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
         {(aiming || selection) && <div className="chat-context">
           <Crosshair aria-hidden="true" />
           <span>{selection ? 'Selected area. Only it will change.' : 'Click the photo to select an area.'}</span>
-          <IconButton aria-label={selection ? 'Clear selection' : 'Cancel selecting'} onClick={() => { clearSelection(); aim(false) }}><X /></IconButton>
+          <IconButton aria-label={selection ? 'Clear selection' : 'Cancel selecting'} disabled={busy}
+            onClick={() => { clearSelection(); aim(false) }}><X /></IconButton>
         </div>}
-        <Suggestions aria-label="Suggested requests">
-          {PROMPTS.map(text => <Suggestion key={text} suggestion={text} disabled={busy} onClick={next => {
-            setPrompt(next)
-            void send(next)
-          }} />)}
-        </Suggestions>
         <div className="chat-input">
           <textarea aria-label="Message the assistant" maxLength={1500} rows={2} value={prompt}
             placeholder="Ask anything about this photo…"
@@ -374,6 +492,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
               }
             }} />
           <div className="chat-input-bar">
+            {onImport && <IconButton aria-label="Import photos" title="Import photos" onClick={onImport}><Plus /></IconButton>}
             <IconButton aria-label="Point and Say: select an area of the photo" title="Point and Say"
               aria-pressed={aiming || !!selection} disabled={busy || image.cpu || recipe.masks.length >= MAX_MASKS}
               onClick={() => {
@@ -388,10 +507,12 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
                 markStopped()
                 setBusy(false)
                 preview()
+                onOutcome?.('stopped')
               }}><Square /></IconButton>
               : <IconButton type="submit" variant="primary" className="chat-send" aria-label={`Send to ${scope.name}`}
                 title={`Send to ${scope.name} (Enter)`} disabled={!canSend}><ArrowUp /></IconButton>}
           </div>
+          {desktop && <p className="chat-disclosure">For edits, {scope.name} checks 768 px previews against your request. Up to 4 calls per edit, 6 for alternatives. Charges may apply.</p>}
         </div>
       </form>
     </>}

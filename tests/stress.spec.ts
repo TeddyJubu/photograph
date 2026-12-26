@@ -106,13 +106,13 @@ test.describe('full-size synthetic RAW stress', () => {
     await page.goto('/')
     await expect(button(page, 'Open Photos')).toBeVisible()
 
-    await page.locator('.app > input[type=file]').setInputFiles({
+    await page.locator('.app > input[type=file]').first().setInputFiles({
       name: STRESS_FILENAME,
       mimeType: 'image/x-adobe-dng',
       buffer: dng,
     })
 
-    const status = page.locator('.details [role=status]')
+    const status = page.locator('.statusbar [role=status]')
     await expect(status).toContainText(`${STRESS_WIDTH} × ${STRESS_HEIGHT} RAW`, { timeout: OPEN_TIMEOUT })
     await expect(status).not.toContainText('Camera preview only')
     expect(wasm).toContain('/lib/flashraw/flashraw_simd.wasm')
@@ -134,7 +134,7 @@ test.describe('full-size synthetic RAW stress', () => {
     const before = await canvasHash(page)
     await button(page, 'Enhance').click()
     await expect(button(page, 'Undo')).toBeEnabled()
-    await expect(page.locator('.details .edited')).toBeVisible()
+    await expect(page.locator('.studio-file .studio-badge')).toBeVisible()
     await expect.poll(() => canvasHash(page), { timeout: 60_000 }).not.toBe(before)
     await expect(status).toContainText(`${STRESS_WIDTH} × ${STRESS_HEIGHT} RAW`)
     await expect(status).not.toContainText('Camera preview only')

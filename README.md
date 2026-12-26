@@ -1,8 +1,9 @@
 # Photograph
 
-A local, non-destructive macOS photo editor: open a photo, enhance it, refine it
-with looks and manual controls, make local masks and retouching, and export
-copies — all on-device, with originals left untouched.
+A non-destructive macOS photo editor. Open, adjust, mask, retouch, and export
+on-device without modifying originals. The optional assistant sends downscaled
+previews, adjustment values, guide excerpts, and your prompt to a configured
+provider only when you request a model response.
 
 Built with [Tauri 2](https://v2.tauri.app/), React 19, TypeScript, Tailwind CSS
 v4 and a WebGL2/Canvas engine ported from the original single-file editor. The
@@ -10,7 +11,9 @@ v4 and a WebGL2/Canvas engine ported from the original single-file editor. The
 at the repository root (`index.html`) as the reference implementation for the
 parity suite.
 
-## Screenshots
+## Legacy screenshots
+
+These screenshots show the previous interface, not the current Studio layout.
 
 | Home (light) | Home (dark) |
 | --- | --- |
@@ -46,19 +49,18 @@ parity suite.
 
 - **Non-destructive editing** — every adjustment is a step in a local history
   with undo/redo, snapshots and portable `.vignette.json` sidecars.
-- **Simple inspector** — Enhance, Looks (film looks grouped by mood, strength
-  and mood controls, Three versions), Light, Color, Crop (aspects, straighten,
-  auto level, flip/rotate, perspective), Finish (sharpen, vignette, background
-  blur, grain, noise reduction, halation/bloom, frames, date stamp, text layers).
+- **Simple workspace** — opens on Assistant with local Suggested looks and
+  quick edits. The Adjust tab includes Enhance, Looks (including Three
+  versions), Light, Color, Crop, and Finish.
 - **Pro develop panel** — histogram with clipping warnings, local masks
   (brush, linear, radial, sky, subject, skin, luminance, color, object, blur
   background), retouching (heal/clone), eyedropper white balance, HSL color
   mixer, three-way color grading wheels, tone curve editor, parametric curve,
   snapshots and history.
-- **Photo assistant** — offline rule-based suggestions, or point-and-say object
-  selection with a local vision model (Ollama, LM Studio, Apple MLX) or your own
-  OpenAI / Anthropic / Google key stored in the macOS Keychain. Suggestions are
-  previewed as cards before being applied as one undoable step.
+- **Photo assistant** — offline suggestions, or optional model requests on
+  desktop through OpenAI, Anthropic, Google Gemini, Claude Code CLI, or Codex
+  CLI. API keys are stored in the macOS Keychain. Preview a suggestion, then
+  Apply it as one undoable step.
 - **Culling** — filmstrip with pick/reject flags, 1–5 star ratings, Compare and
   Survey modes with focus-based ranking.
 - **Export** — Quick Save, Post, Story, Carousel ZIP, High-Res Print,
@@ -66,7 +68,8 @@ parity suite.
   max megapixels, EXIF (never GPS) and optional watermark.
 - **Camera RAW** — FlashRaw worker + SIMD decoder with scene-linear 16F
   development on capable GPUs and a Canvas fallback elsewhere.
-- **Local-first** — no account, no uploads, no telemetry. Works offline.
+- **Local-first** — import, manual editing, local looks, and export work
+  offline without a Photograph account.
 
 ## Requirements & run
 
@@ -109,7 +112,8 @@ node scripts/qa/serve.mjs   # http://127.0.0.1:4173
 | Previous / next photo | `←` / `→` |
 | Toggle darkroom mat | `D` |
 | Return home | `Esc` |
-| Hold to compare original | `Space`, `\`, or hold Compare |
+| Toggle split comparison | Click Compare or press `C` |
+| Temporarily show the original | Hold `Space` or `\`, or Shift+hold Compare |
 | Rate 1–5 stars | `1`–`5` (0 clears) |
 | Pick / reject | `P` / `X` |
 | Undo / redo | `⌘Z` / `⇧⌘Z` |
@@ -126,15 +130,30 @@ node scripts/qa/serve.mjs   # http://127.0.0.1:4173
 
 - **Open** a sample, drop photos into the window, paste, or use `⌘O`. Files are
   read on demand; originals are never modified.
-- **Simple mode** starts with Enhance or Three Versions, then refines Looks,
-  Light, Color, Crop and Finish. Tabs mark sections that have edits.
+- **Simple mode** opens on Assistant. Pick a local **Suggested look** to preview
+  it on the photo, then **Apply** to save one undoable edit or **Cancel** to
+  restore the previous view without changing history. Switch to **Adjust** for
+  Looks, Light, Color, Crop, and Finish. The tool rail gives quick access to
+  Enhance, Layers, and other tools. Below the photo, the status bar shows photo
+  info, zoom, ratings, and flags; the collapsible filmstrip lets you browse and
+  cull a batch.
 - **Pro mode** handles masks, retouching, color mixing/grading, curves, history
   and snapshots. Auto masks (sky, subject, skin, background blur) run locally
   with no model download. All mask shapes can be combined (own, add, subtract,
   intersect) and adjusted with per-mask sliders.
-- **Assistant** can suggest adjustments offline, or send a downscaled preview
-  and prompt to a configured vision provider. Cards can be previewed and edited
-  before applying. The model cannot write files or apply edits directly.
+- **Assistant** can suggest adjustments offline, or send downscaled previews,
+  numeric adjustment values and statistics, skill guide excerpts and the prompt
+  to a configured vision provider. A request inspects the photo, consults the
+  built-in photo-editing guide and may compare a rendered suggestion before
+  offering it — up to four calls per edit, six for alternatives, billed by your
+  provider. Cards can be previewed and edited before applying. The model cannot
+  write files or apply edits directly.
+  Try **Enhance** or **Assistant → Auto-balance offline** without an API key.
+  A small reading lamp beside the photo leans in and nods while the
+  preview or applied adjustments settle. Preview does not add a history step.
+  Use **Assistant settings → Playful edits** to replay the animation or turn
+  it off. The preference stays on this device (`photograph.playful`). Reduce
+  Motion skips the 3D lamp and keeps the assistant's status caption.
 - **Culling**: flag picks/rejects, rate stars, compare two photos, or survey a
   batch and rank by measured focus sharpness.
 - **Export** renders from the original file (not the preview) and saves a new
@@ -144,16 +163,15 @@ node scripts/qa/serve.mjs   # http://127.0.0.1:4173
 
 The UI uses one token scale and one set of shared primitives.
 
-- **Tokens** (`src/styles/app.css`): `@theme` defines fonts, radii, easings and
-  durations; `:root` and `:root[data-theme="dark"]` define the light/dark
-  palette and derived surface scale (`--paper`, `--glow`, `--ink`, `--muted`,
-  `--accent`, `--danger`, `--line`, `--soft`, `--raised`, `--surface`, `--card`,
-  shadows, `--inset`).
+- **Tokens** (`src/styles/studio.css`): `:root` defines the default dark
+  graphite palette with a citron accent, and `:root[data-theme="light"]`
+  overrides it for light mode. `src/styles/app.css` maps the semantic colors
+  to Tailwind utilities and defines fonts, radii, easing, and durations.
 - **Primitives** (`src/ui/`): `Button`, `IconButton`, `Chip`, `IconToggle`,
   `Swatch`, `Slider`, `Section`, `SectionTitle`, `Note`, with shared styles in
   `src/ui/ui.css` for hover/active/pressed/disabled/focus-visible states.
-- **Theme pre-paint** (`public/theme.js`): applies the saved or system theme
-  before React mounts, avoiding a light flash for dark-theme users.
+- **Theme pre-paint** (`public/theme.js`): applies the saved Light or Dark
+  choice before React mounts. If no choice is saved, Studio starts in Dark.
 
 ## Project structure
 
@@ -176,13 +194,13 @@ The UI uses one token scale and one set of shared primitives.
 │   │   └── tiles.ts         # Export sizing/tiling
 │   ├── storage/             # Local library, edits, sidecars, native bridge
 │   ├── ui/                  # Shared primitives + appearance toggle
-│   └── styles/app.css       # Theme tokens + global styles
+│   └── styles/              # Studio palette, layout, and global styles
 ├── src-tauri/               # Tauri 2 Rust shell (menus, Finder open-with, fs)
 ├── tests/                   # Playwright WebKit + parity/unit tests + fixtures
 ├── scripts/qa/              # Browserbase QA harness (cloud browser audits)
 ├── docs/
 │   ├── plan.md              # Build plan
-│   └── screenshots/         # README visuals
+│   └── screenshots/         # Legacy interface screenshots
 ├── public/                  # Static samples, icons, theme.js
 ├── lib/flashraw/            # Bundled FlashRaw worker/SIMD assets
 ├── index.html               # Legacy reference editor (parity tests only)
@@ -204,8 +222,9 @@ The UI uses one token scale and one set of shared primitives.
   IndexedDB. Same-origin `safelight` and `lumens` libraries are read
   non-destructively, retaining the original databases for photo bytes. Do not
   clear site data if the browser holds your only copy.
-- The optional assistant sends the prompt, a JPEG preview up to 768 px and
-  numeric edit context only when you explicitly request a model response. No
+- The optional assistant sends your prompt, JPEG previews up to 768 px (including
+  before/after comparisons), numeric edit context, preview statistics and selected
+  guide excerpts only when you explicitly request a model response. No
   request is made on startup and no chat history is stored. Cloud API keys live
   in the macOS Keychain, never in app state or storage.
 - Check for Updates is manual only. Local builds without a compile-time

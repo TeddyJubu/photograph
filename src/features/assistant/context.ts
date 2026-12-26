@@ -1,11 +1,13 @@
 // Safe, local-only helpers shared by the co-editor: bounded slider suggestions
 // and a small EXIF-free snapshot plus minimal recipe context for a model.
+import { computeStats } from '../../engine/analysis/enhance'
 import { EngineSession } from '../../engine/gl/engine'
 import { clamp } from '../../engine/math/color'
 import { outSize } from '../../engine/math/geometry'
 import { MAX_MASKS, newRecipe, type Mask, type Recipe } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
 import { cloneRecipe } from '../../engine/replay'
+import type { Card } from './cards'
 
 const range = (min: number, max: number): readonly [number, number] =>
   Object.freeze([min, max] as const)
@@ -229,8 +231,14 @@ function bareJpeg(dataUrl: string): string {
 }
 
 // Render the current edit through a private EngineSession so the viewer session
-// and its recipe stay untouched. Returns bare base64 JPEG plus bounded JSON.
-export async function snapshot(image: OpenPhoto, recipe: Recipe): Promise<{ jpeg: string; context: string }> {
+// and its recipe stay untouched. Returns the canvas for comparisons, bare
+// base64 JPEG, bounded JSON context and luminance statistics.
+export async function snapshot(image: OpenPhoto, recipe: Recipe): Promise<{
+  jpeg: string
+  context: string
+  canvas: HTMLCanvasElement
+  stats: Pick<ReturnType<typeof computeStats>, 'p01' | 'p50' | 'p99' | 'fracClip' | 'fracLo' | 'fracHi'>
+}> {
   if (typeof document === 'undefined') throw new Error('Snapshot canvas is unavailable.')
   const [ow, oh] = outSize(image.source, recipe.geo)
   const scale = Math.min(1, SNAPSHOT_MAX_EDGE / Math.max(ow, oh))
@@ -261,8 +269,9 @@ export async function snapshot(image: OpenPhoto, recipe: Recipe): Promise<{ jpeg
       ctx.putImageData(imageData, 0, 0)
     }
 
+    const { p01, p50, p99, fracClip, fracLo, fracHi } = computeStats(ctx.getImageData(0, 0, w, h).data, w, h)
     const jpeg = bareJpeg(canvas.toDataURL('image/jpeg', SNAPSHOT_QUALITY))
-    return { jpeg, context: contextFor(recipe) }
+    return { jpeg, context: contextFor(recipe), canvas, stats: { p01, p50, p99, fracClip, fracLo, fracHi } }
   } finally {
     try {
       session.dispose()
@@ -270,4 +279,45 @@ export async function snapshot(image: OpenPhoto, recipe: Recipe): Promise<{ jpeg
       // Cleanup is best effort; the snapshot result or render error stands.
     }
   }
+}
+
+// Side-by-side (portrait) or stacked (landscape) 768x768 comparison of two
+// snapshots, centered and contained without cropping. Returns bare base64.
+export function comparison(before: HTMLCanvasElement, after: HTMLCanvasElement): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = SNAPSHOT_MAX_EDGE
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2D canvas context unavailable')
+  ctx.fillStyle = '#e0ded9'
+  ctx.fillRect(0, 0, SNAPSHOT_MAX_EDGE, SNAPSHOT_MAX_EDGE)
+  const fit = (src: HTMLCanvasElement, dx: number, dy: number, dw: number, dh: number) => {
+    const scale = Math.min(dw / Math.max(1, src.width), dh / Math.max(1, src.height))
+    const w = src.width * scale
+    const h = src.height * scale
+    ctx.drawImage(src, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h)
+  }
+  const half = SNAPSHOT_MAX_EDGE / 2
+  if (before.width >= before.height) {
+    fit(before, 0, 0, SNAPSHOT_MAX_EDGE, half)
+    fit(after, 0, half, SNAPSHOT_MAX_EDGE, half)
+  } else {
+    fit(before, 0, 0, half, SNAPSHOT_MAX_EDGE)
+    fit(after, half, 0, half, SNAPSHOT_MAX_EDGE)
+  }
+  return bareJpeg(canvas.toDataURL('image/jpeg', SNAPSHOT_QUALITY))
+}
+
+// Every preview, apply and review render of a card goes through here so the
+// delta, optional look/crop tool and target mask all stay consistent.
+export function editRecipe(recipe: Recipe, card: { tool?: Card['tool'] }, delta: Delta, area?: Mask): Recipe {
+  const next = suggestion(withSelection(recipe, area), delta, area)
+  const t = card.tool
+  if (t?.type === 'look') { next.look = t.id; next.lookAmt = t.amount; next.lookMood = 0 }
+  if (t?.type === 'crop') {
+    const [x, y, w, h] = recipe.geo.crop
+    const [l, top, rw, rh] = t.rect
+    next.geo.crop = [x + w * l, y + h * top, w * rw, h * rh]
+    next.geo.aspect = 'free'
+  }
+  return next
 }
