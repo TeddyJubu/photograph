@@ -162,7 +162,7 @@ export async function preview(photo: OpenPhoto, recipe: Recipe, long = 1440, opt
   let canvas: HTMLCanvasElement
   if (cpu) canvas = session.render2D(w, h).after
   else {
-    const pixels = session.renderGL(w, h, {
+    const pixels = await session.renderGLAsync(w, h, {
       scale,
       sel: showOverlay ? selectedMask : -1,
       seed: 0,

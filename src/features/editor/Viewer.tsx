@@ -351,10 +351,16 @@ function Editor({
       : recipe
   ), [recipe, layersBypassed, soloHeadIndex])
 
+  // Readback is async now, so renders can overlap. The last queued preview job.
+  const inflight = useRef<Promise<void>>(Promise.resolve())
   useEffect(() => {
     let stale = false
     const id = requestAnimationFrame(() => {
-      void (async () => {
+      const prev = inflight.current
+      const job = (async () => {
+        // Latest wins: one render on the GPU at a time; superseded ones never start.
+        await prev
+        if (stale) return
         const p = tool === 'view' ? viewRecipe : { ...viewRecipe, frame: newRecipe().frame, text: [] }
         const edge = zoom ? Math.max(source.w, source.h) : 1440
         const before = compare || split
@@ -383,6 +389,7 @@ function Editor({
         setFailed('')
         updateCanvasBox()
       })().catch(reason => { if (!stale) setFailed(String(reason)) })
+      inflight.current = job
     })
     return () => { stale = true; cancelAnimationFrame(id) }
   }, [recipe, draft, tool, zoom, compare, split, source, image, restored,
