@@ -69,7 +69,8 @@ async function timedOpen(page: Page, url: string, name: string, type: string, do
     await new Promise<void>((resolve, reject) => {
       const stop = setTimeout(() => reject(new Error('open timed out')), 180_000)
       const check = () => {
-        const s = document.querySelector('.statusbar [role=status]')?.textContent ?? ''
+        // .statusbar: studio redesign; .details: main's editor
+        const s = document.querySelector('.statusbar [role=status], .details [role=status]')?.textContent ?? ''
         if (s.includes(doneText)) { clearTimeout(stop); resolve() } else requestAnimationFrame(check)
       }
       check()
@@ -98,6 +99,20 @@ async function timeUntilCanvasChanges(page: Page, action: () => Promise<void>) {
     const check = () => { if (w.__hash() !== w.__h0) { clearTimeout(stop); resolve(performance.now() - w.__t0) } else requestAnimationFrame(check) }
     check()
   }))
+}
+
+// Resolves once the canvas has not changed for `quietMs`.
+async function canvasSettled(page: Page, quietMs = 500) {
+  await page.evaluate(q => new Promise<void>(resolve => {
+    const w = window as any
+    let last = w.__hash(), since = performance.now()
+    const check = () => {
+      const h = w.__hash()
+      if (h !== last) { last = h; since = performance.now() }
+      if (performance.now() - since >= q) resolve(); else requestAnimationFrame(check)
+    }
+    check()
+  }), quietMs)
 }
 
 async function dragSlider(page: Page, name: string) {
@@ -182,7 +197,10 @@ test('edit 24MP RAW: sliders, enhance, export', async ({ page }) => {
   const enhance: number[] = []
   for (let i = 0; i < RUNS; i++) {
     enhance.push(await timeUntilCanvasChanges(page, () => page.getByRole('button', { name: 'Enhance', exact: true }).click()))
-    await page.keyboard.press('ControlOrMeta+z')
+    // Enhance paints a first frame, then a refined one. Let it settle before
+    // undoing, then wait for the undo, so each run starts from the same image.
+    await canvasSettled(page)
+    await timeUntilCanvasChanges(page, () => page.keyboard.press('ControlOrMeta+z'))
   }
   results.enhance_ms = { median: Math.round(median(enhance)), runs: enhance.map(Math.round) }
 
