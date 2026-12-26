@@ -186,9 +186,12 @@ test('edit 24MP RAW: sliders, enhance, export', async ({ page }) => {
   }
   results.enhance_ms = { median: Math.round(median(enhance)), runs: enhance.map(Math.round) }
 
+  // dwell = time spent in the sheet before Save (0 = instant click, the worst case).
+  for (const dwell of [0, 2000]) {
   const exp: number[] = []
   for (let i = 0; i < RUNS; i++) {
     await page.getByRole('button', { name: 'Export', exact: true }).click()
+    await page.waitForTimeout(dwell)
     const pending = page.waitForEvent('download', { timeout: 180_000 })
     await resetCost(page)
     // Phase timeline from the sheet's own status text (no app changes needed).
@@ -210,5 +213,7 @@ test('edit 24MP RAW: sliders, enhance, export', async ({ page }) => {
     if (await page.getByRole('dialog').isVisible()) await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toBeHidden()
   }
-  results.export_24mp_jpeg_ms = { median: Math.round(median(exp)), runs: exp, last_run_cost: await readCost(page) }
+  results[dwell ? `export_24mp_jpeg_after_${dwell}ms_ms` : 'export_24mp_jpeg_ms'] =
+    { median: Math.round(median(exp)), runs: exp, last_run_cost: await readCost(page) }
+  }
 })

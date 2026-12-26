@@ -2,75 +2,75 @@
   "idle_frames_control": {
     "frames": 120,
     "p50": 17,
-    "p95": 17,
-    "max": 19,
+    "p95": 18,
+    "max": 18,
     "stutters_over_50ms": 0
   },
   "drag_brighten": {
-    "frames": 10,
+    "frames": 6,
     "p50": 17,
-    "p95": 19,
-    "max": 19,
+    "p95": 20,
+    "max": 20,
     "stutters_over_50ms": 0,
-    "drag_ms": 167,
+    "drag_ms": 100,
     "main_thread_cost": {
       "2d.getImageData": {
-        "calls": 13,
-        "ms": 16,
-        "per_call": 1.23
+        "calls": 6,
+        "ms": 6,
+        "per_call": 1
       },
       "2d.putImageData": {
-        "calls": 7,
-        "ms": 5,
-        "per_call": 0.71
+        "calls": 4,
+        "ms": 3,
+        "per_call": 0.75
       },
       "2d.drawImage": {
-        "calls": 17,
+        "calls": 6,
         "ms": 0,
         "per_call": 0
       },
       "gl.texSubImage2D": {
-        "calls": 8,
+        "calls": 5,
         "ms": 0,
         "per_call": 0
       },
       "gl.drawArrays": {
-        "calls": 80,
+        "calls": 50,
         "ms": 0,
         "per_call": 0
       },
       "gl.readPixels": {
-        "calls": 8,
+        "calls": 5,
         "ms": 0,
         "per_call": 0
       }
     }
   },
   "drag_contrast": {
-    "frames": 6,
+    "frames": 5,
     "p50": 17,
-    "p95": 17,
-    "max": 17,
+    "p95": 21,
+    "max": 21,
     "stutters_over_50ms": 0,
-    "drag_ms": 106,
+    "drag_ms": 85,
     "main_thread_cost": {
       "2d.getImageData": {
-        "calls": 6,
-        "ms": 5,
-        "per_call": 0.83
+        "calls": 5,
+        "ms": 3,
+        "per_call": 0.6
       },
       "canvas.toBlob(async)": {
         "calls": 1,
-        "ms": 2,
-        "per_call": 2
+        "ms": 3,
+        "per_call": 3
       },
       "2d.putImageData": {
-        "calls": 4,
-        "ms": 1,
-        "per_call": 0.25
+        "calls": 3,
+        "ms": 2,
+        "per_call": 0.67
       },
       "2d.drawImage": {
-        "calls": 8,
+        "calls": 6,
         "ms": 0,
         "per_call": 0
       },
@@ -92,79 +92,83 @@
     }
   },
   "enhance_ms": {
-    "median": 104,
+    "median": 103,
     "runs": [
-      188,
-      81,
-      104
+      133,
+      86,
+      103
     ]
   },
   "export_phases": [
     [
-      262,
+      359,
       "Opening full-resolution original…"
     ],
     [
-      2098,
+      360,
+      "Rendering… · 8%"
+    ],
+    [
+      469,
       "Rendering… · 17%"
     ],
     [
-      2269,
+      631,
       "Rendering… · 33%"
     ],
     [
-      2509,
+      860,
       "Rendering… · 50%"
     ],
     [
-      2714,
+      1053,
       "Rendering… · 67%"
     ],
     [
-      2855,
+      1185,
       "Rendering… · 83%"
     ],
     [
-      2924,
+      1252,
       "Rendering… · 92%"
     ],
     [
-      2987,
+      1306,
       "Rendering…"
     ]
   ],
   "export_24mp_jpeg_ms": {
-    "median": 3121,
+    "median": 2608,
     "runs": [
-      3417,
-      3033,
-      3121
+      2836,
+      2608,
+      2591
     ],
     "last_run_cost": {
       "gl.readPixels": {
         "calls": 13,
-        "ms": 1140,
-        "per_call": 87.69
+        "ms": 1032,
+        "per_call": 79.38
       },
       "canvas.toBlob(async)": {
         "calls": 1,
-        "ms": 120,
-        "per_call": 120
+        "ms": 76,
+        "per_call": 76
       },
       "gl.texImage2D": {
         "calls": 103,
-        "ms": 29,
-        "per_call": 0.28
+        "ms": 21,
+        "per_call": 0.2
       },
       "2d.putImageData": {
         "calls": 12,
-        "ms": 12,
-        "per_call": 1
+        "ms": 11,
+        "per_call": 0.92
       },
       "2d.getImageData": {
         "calls": 2,
-        "ms": 5,
-        "per_call": 2.5
+        "ms": 2,
+        "per_call": 1
       },
       "2d.drawImage": {
         "calls": 2,
@@ -178,6 +182,56 @@
       },
       "gl.texSubImage2D": {
         "calls": 12,
+        "ms": 0,
+        "per_call": 0
+      }
+    }
+  },
+  "export_24mp_jpeg_after_2000ms_ms": {
+    "median": 1374,
+    "runs": [
+      1374,
+      1371,
+      1389
+    ],
+    "last_run_cost": {
+      "gl.readPixels": {
+        "calls": 12,
+        "ms": 1007,
+        "per_call": 83.92
+      },
+      "canvas.toBlob(async)": {
+        "calls": 1,
+        "ms": 74,
+        "per_call": 74
+      },
+      "gl.texImage2D": {
+        "calls": 96,
+        "ms": 13,
+        "per_call": 0.14
+      },
+      "2d.putImageData": {
+        "calls": 12,
+        "ms": 13,
+        "per_call": 1.08
+      },
+      "gl.drawArrays": {
+        "calls": 121,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.texSubImage2D": {
+        "calls": 12,
+        "ms": 0,
+        "per_call": 0
+      },
+      "2d.drawImage": {
+        "calls": 1,
+        "ms": 0,
+        "per_call": 0
+      },
+      "2d.getImageData": {
+        "calls": 1,
         "ms": 0,
         "per_call": 0
       }
