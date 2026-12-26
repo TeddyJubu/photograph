@@ -7,7 +7,7 @@ import { geoMatrix, m3ap } from '../math/geometry'
 import { MASK_RES, MAX_MASKS, newMask, newRecipe, type Mask } from '../model/recipe'
 import type { RawSource } from '../raw/source'
 import { cpuRender } from './fallback2d'
-import { createPipeline, type ViewOptions } from './pipeline'
+import { createPipeline, type Pipeline, type ViewOptions } from './pipeline'
 import { buildUniforms, type RenderOptions } from './uniforms'
 
 export type Source = {
@@ -148,18 +148,39 @@ export class EngineSession {
 
   // Like legacy readFinal, byte zero belongs to the top left pixel, not the screen pass.
   renderGL(width: number, height: number, options: Partial<RenderOptions> = {}): Uint8Array {
+    const { pipeline, args } = this.renderArgs(width, height, options)
+    try {
+      return pipeline.render(...args)
+    } catch (error) {
+      this.dropPipeline(pipeline)
+      throw error
+    }
+  }
+
+  // Same pixels as renderGL; the main thread keeps painting while the GPU works.
+  async renderGLAsync(width: number, height: number, options: Partial<RenderOptions> = {}): Promise<Uint8Array> {
+    const { pipeline, args } = this.renderArgs(width, height, options)
+    try {
+      return await pipeline.renderAsync(...args)
+    } catch (error) {
+      this.dropPipeline(pipeline)
+      throw error
+    }
+  }
+
+  private renderArgs(width: number, height: number, options: Partial<RenderOptions>) {
     const { pipeline, bitmap } = this.gpu()
     const u = buildUniforms(this.source, this.recipe, { ...options, scale: options.scale ?? 1 })
     const lut = this.lut.build(u._e, this.source.stats?.p50)
     const masks = this.recipe.masks.slice(0, u.nm).map(mask => mask.raster)
-    try {
-      return pipeline.render(bitmap, u, lut, masks, width, height, this.source.raw)
-    } catch (error) {
-      // A failed resize can leave a partially allocated pyramid. Never reuse it.
-      pipeline.dispose()
-      this.clearSource()
-      throw error
-    }
+    const args: Parameters<Pipeline['render']> = [bitmap, u, lut, masks, width, height, this.source.raw]
+    return { pipeline, args }
+  }
+
+  // A failed resize can leave a partially allocated pyramid. Never reuse it.
+  private dropPipeline(pipeline: Pipeline) {
+    pipeline.dispose()
+    if (this.pipeline === pipeline) this.clearSource()
   }
 
   render2D(width: number, height: number, full = false) {

@@ -96,6 +96,11 @@ export interface Pipeline {
     height: number,
     raw?: RawSource,
   ): Uint8Array
+  /**
+   * render() without stalling the main thread: the readback goes through a
+   * pixel-pack buffer and resolves once a GPU fence signals.
+   */
+  renderAsync(...args: Parameters<Pipeline['render']>): Promise<Uint8Array>
   /** Draw the last rendered frame to the canvas (screen pass, VS_VIEW flips Y). */
   view(rect: readonly [number, number, number, number], v?: ViewOptions): void
   /** Release every GL object owned by the pipeline. Idempotent. */
@@ -654,7 +659,58 @@ class GlPipeline implements Pipeline {
 
   // ---- the pipeline (legacy E.render stage 0, index.html:1805-1872) ---------
 
-  render(
+  render(...args: Parameters<Pipeline['render']>): Uint8Array {
+    const [w, h] = this.drawFrame(...args)
+    const gl = this.gl
+    const px = new Uint8Array(w * h * 4)
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    this.checkRead()
+    return px
+  }
+
+  async renderAsync(...args: Parameters<Pipeline['render']>): Promise<Uint8Array> {
+    const [w, h] = this.drawFrame(...args)
+    const gl = this.gl
+    // A buffer per call: overlapping renders never read each other's pixels.
+    const pbo = gl.createBuffer()
+    try {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 4, gl.STREAM_READ)
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0)
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+      this.checkRead()
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+      if (!sync) throw new Error('Photograph: fenceSync failed.')
+      gl.flush()
+      try {
+        // WebGL only updates sync status between tasks, so yield each poll.
+        while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+        }
+      } finally {
+        gl.deleteSync(sync)
+      }
+      this.assertUsable()
+      const px = new Uint8Array(w * h * 4)
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px)
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+      this.checkRead()
+      return px
+    } finally {
+      gl.deleteBuffer(pbo)
+    }
+  }
+
+  private checkRead(): void {
+    const err = this.gl.getError()
+    if (err !== this.gl.NO_ERROR) {
+      throw new Error(`Photograph: WebGL error 0x${err.toString(16)} during render.`)
+    }
+  }
+
+  // Run every pass into p.fin and leave it bound for readback; returns [w, h].
+  private drawFrame(
     bitmap: TexImageSource,
     uniforms: Uniforms,
     lut: Float32Array,
@@ -662,7 +718,7 @@ class GlPipeline implements Pipeline {
     width: number,
     height: number,
     raw?: RawSource,
-  ): Uint8Array {
+  ): [number, number] {
     this.assertUsable()
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
       throw new Error(`Photograph: invalid render size ${width}x${height}.`)
@@ -918,13 +974,7 @@ class GlPipeline implements Pipeline {
     // Offscreen contract: row 0 of p.fin is the TOP image row, so the returned
     // buffer is top-first with no flip.
     this.bind(fin)
-    const px = new Uint8Array(w * h * 4)
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
-    const err = gl.getError()
-    if (err !== gl.NO_ERROR) {
-      throw new Error(`Photograph: WebGL error 0x${err.toString(16)} during render.`)
-    }
-    return px
+    return [w, h]
   }
 
   // ---- screen pass (legacy E.view, index.html:1889-1906) --------------------

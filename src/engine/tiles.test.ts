@@ -33,6 +33,9 @@ const mock = vi.hoisted(() => {
       }
       return px
     }
+    async renderGLAsync(w: number, h: number, options: Record<string, unknown>) {
+      return this.renderGL(w, h, options)
+    }
     render2D(w: number, h: number, full: boolean) {
       return {
         before: { kind: 'before', width: w, height: h },
@@ -293,7 +296,8 @@ describe('renderTiled', () => {
       },
     })).rejects.toMatchObject({ name: 'AbortError' })
     expect(progress).toEqual([1 / 6])
-    expect(mock.state.renders).toHaveLength(1)
+    // Tile 2 is queued (pipelined) before tile 1 reports progress; nothing after it.
+    expect(mock.state.renders).toHaveLength(2)
     expect(mock.state.sessions).toHaveLength(1)
     expect(mock.state.disposed).toBe(1)
   })

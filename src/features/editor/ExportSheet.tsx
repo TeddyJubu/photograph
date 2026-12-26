@@ -327,7 +327,20 @@ export function ExportSheet(props: {
   const closedRef = useRef(false)
   const mountedRef = useRef(true)
   const operationRef = useRef<AbortController | null>(null)
-  const reopenedRef = useRef<OpenPhoto | null>(null)
+  // The uncapped original, decoded once per sheet (in the background as soon as
+  // the settings need it) and released when the sheet closes.
+  const originalRef = useRef<{ promise: Promise<OpenPhoto>; abort: AbortController } | null>(null)
+  const original = useCallback(() => {
+    if (!originalRef.current) {
+      const abort = new AbortController()
+      const promise = openPhoto(photo, abort.signal, true)
+      const entry = { promise, abort }
+      originalRef.current = entry
+      // A failed decode is retried by the next save rather than cached.
+      promise.catch(() => { if (originalRef.current === entry) originalRef.current = null })
+    }
+    return originalRef.current.promise
+  }, [photo])
   const backdropDown = useRef<boolean | null>(null)
   const titleId = useId()
   const noteId = useId()
@@ -381,14 +394,23 @@ export function ExportSheet(props: {
       closedRef.current = true
       operationRef.current?.abort(abortError())
       operationRef.current = null
-      const opened = reopenedRef.current
-      reopenedRef.current = null
-      if (opened) {
-        try { opened.close() } catch { /* cleanup is best effort */ }
+      const entry = originalRef.current
+      originalRef.current = null
+      if (entry) {
+        entry.abort.abort(abortError())
+        entry.promise.then(opened => {
+          try { opened.close() } catch { /* cleanup is best effort */ }
+        }, () => {})
       }
       closeDialogElement(dialog)
     }
   }, [])
+
+  useEffect(() => {
+    if (preset !== 'replay' && needsOriginal(image, recipe, preset, effectiveMP, slides)) {
+      original().catch(() => {}) // errors surface when Save awaits it
+    }
+  }, [original, image, recipe, preset, effectiveMP, slides])
 
   const dimensions = useMemo(() => {
     try {
@@ -443,7 +465,6 @@ export function ExportSheet(props: {
     setError('')
     setProgress(0)
     setStatus(preset === 'replay' ? 'Recording replay…' : 'Preparing…')
-    let reopened: OpenPhoto | null = null
     try {
       if (preset === 'replay') {
         const blob = await exportReplay(image.source, steps, { signal, onProgress: reportProgress })
@@ -467,14 +488,8 @@ export function ExportSheet(props: {
       let active = image
       if (needsOriginal(image, recipe, preset, effectiveMP, slides)) {
         if (mountedRef.current) setStatus('Opening full-resolution original…')
-        const opened = await openPhoto(photo, signal, true)
-        if (signal.aborted || !mountedRef.current) {
-          opened.close()
-          return
-        }
-        reopened = opened
-        reopenedRef.current = opened
-        active = opened
+        active = await original()
+        if (signal.aborted || !mountedRef.current) return
       }
       if (signal.aborted) return
 
@@ -545,10 +560,6 @@ export function ExportSheet(props: {
       setStatus('')
       notify(message)
     } finally {
-      if (reopened && reopenedRef.current === reopened) {
-        reopenedRef.current = null
-        try { reopened.close() } catch { /* cleanup is best effort */ }
-      }
       if (operationRef.current === controller) operationRef.current = null
       if (!signal.aborted && !closedRef.current && mountedRef.current) setBusy(false)
     }

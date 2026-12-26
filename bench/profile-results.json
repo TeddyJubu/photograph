@@ -1,0 +1,236 @@
+{
+  "open_24mp_raw_ms": {
+    "median": 1070,
+    "runs": [
+      1148,
+      965,
+      1070
+    ]
+  },
+  "open_24mp_jpeg_ms": {
+    "median": 317,
+    "runs": [
+      680,
+      295,
+      317
+    ]
+  },
+  "idle_frames_control": {
+    "frames": 120,
+    "p50": 17,
+    "p95": 17,
+    "max": 18,
+    "stutters_over_50ms": 0
+  },
+  "drag_brighten": {
+    "frames": 10,
+    "p50": 17,
+    "p95": 21,
+    "max": 21,
+    "stutters_over_50ms": 0,
+    "drag_ms": 174,
+    "main_thread_cost": {
+      "2d.putImageData": {
+        "calls": 7,
+        "ms": 3,
+        "per_call": 0.43
+      },
+      "gl.texSubImage2D": {
+        "calls": 8,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.drawArrays": {
+        "calls": 80,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.readPixels": {
+        "calls": 8,
+        "ms": 0,
+        "per_call": 0
+      },
+      "2d.drawImage": {
+        "calls": 5,
+        "ms": 0,
+        "per_call": 0
+      }
+    }
+  },
+  "drag_contrast": {
+    "frames": 3,
+    "p50": 17,
+    "p95": 17,
+    "max": 17,
+    "stutters_over_50ms": 0,
+    "drag_ms": 58,
+    "main_thread_cost": {
+      "2d.putImageData": {
+        "calls": 1,
+        "ms": 1,
+        "per_call": 1
+      },
+      "gl.texSubImage2D": {
+        "calls": 1,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.drawArrays": {
+        "calls": 10,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.readPixels": {
+        "calls": 1,
+        "ms": 0,
+        "per_call": 0
+      }
+    }
+  },
+  "enhance_ms": {
+    "median": 108,
+    "runs": [
+      109,
+      96,
+      108
+    ]
+  },
+  "export_phases": [
+    [
+      223,
+      "Opening full-resolution original…"
+    ],
+    [
+      224,
+      "Rendering…"
+    ],
+    [
+      332,
+      "Rendering… · 8%"
+    ],
+    [
+      354,
+      "Rendering… · 17%"
+    ],
+    [
+      376,
+      "Rendering… · 25%"
+    ],
+    [
+      395,
+      "Rendering… · 33%"
+    ],
+    [
+      425,
+      "Rendering… · 42%"
+    ],
+    [
+      453,
+      "Rendering… · 50%"
+    ],
+    [
+      473,
+      "Rendering… · 58%"
+    ],
+    [
+      500,
+      "Rendering… · 67%"
+    ],
+    [
+      517,
+      "Rendering… · 75%"
+    ],
+    [
+      536,
+      "Rendering… · 83%"
+    ],
+    [
+      554,
+      "Rendering… · 92%"
+    ],
+    [
+      571,
+      "Rendering…"
+    ]
+  ],
+  "export_24mp_jpeg_ms": {
+    "median": 1967,
+    "runs": [
+      2082,
+      1967,
+      1878
+    ],
+    "last_run_cost": {
+      "canvas.toBlob(async)": {
+        "calls": 1,
+        "ms": 90,
+        "per_call": 90
+      },
+      "gl.texImage2D": {
+        "calls": 103,
+        "ms": 78,
+        "per_call": 0.76
+      },
+      "gl.readPixels": {
+        "calls": 13,
+        "ms": 31,
+        "per_call": 2.38
+      },
+      "2d.putImageData": {
+        "calls": 12,
+        "ms": 13,
+        "per_call": 1.08
+      },
+      "gl.texSubImage2D": {
+        "calls": 12,
+        "ms": 1,
+        "per_call": 0.08
+      },
+      "gl.drawArrays": {
+        "calls": 123,
+        "ms": 0,
+        "per_call": 0
+      }
+    }
+  },
+  "export_24mp_jpeg_after_2000ms_ms": {
+    "median": 661,
+    "runs": [
+      679,
+      661,
+      655
+    ],
+    "last_run_cost": {
+      "canvas.toBlob(async)": {
+        "calls": 1,
+        "ms": 79,
+        "per_call": 79
+      },
+      "2d.putImageData": {
+        "calls": 12,
+        "ms": 11,
+        "per_call": 0.92
+      },
+      "gl.texImage2D": {
+        "calls": 96,
+        "ms": 10,
+        "per_call": 0.1
+      },
+      "gl.drawArrays": {
+        "calls": 121,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.texSubImage2D": {
+        "calls": 12,
+        "ms": 0,
+        "per_call": 0
+      },
+      "gl.readPixels": {
+        "calls": 12,
+        "ms": 0,
+        "per_call": 0
+      }
+    }
+  }
+}

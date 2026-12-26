@@ -184,10 +184,8 @@ export async function renderTiled(
     const x = cv.getContext('2d')
     if (!x) throw new Error('Not enough memory for this export. Choose a smaller size.')
 
-    let done = 0
-    for (const t of plan.tiles) {
-      throwIfAborted(signal)
-      const pixels = session.renderGL(t.rw, t.rh, {
+    const render = (t: typeof plan.tiles[number]) => {
+      const job = session.renderGLAsync(t.rw, t.rh, {
         scale: s,
         sel: -1,
         outSharp: [0, 0.4, 0.8, 1.3][sharp || 0],
@@ -195,7 +193,19 @@ export async function renderTiled(
         tile: t.tile,
         longPx: long,
       })
+      job.catch(() => {}) // an abandoned tile (abort, dispose) must not be an unhandled rejection
+      return job
+    }
+    let done = 0
+    let next = render(plan.tiles[0])
+    for (let k = 0; k < plan.tiles.length; k++) {
+      const t = plan.tiles[k]
       throwIfAborted(signal)
+      const pixels = await next
+      throwIfAborted(signal)
+      // Queue the next tile before this one's CPU work so the GPU never idles.
+      // GL runs commands in order, so this tile's pixel buffer is already safe.
+      if (k + 1 < plan.tiles.length) next = render(plan.tiles[k + 1])
       for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255
       x.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), t.rw, t.rh), t.rx, t.ry, t.dx, t.dy, t.dw, t.dh)
       done++
