@@ -30,6 +30,8 @@ const PRESET_ORDER: readonly Preset[] = [
   'quick', 'post', 'story', 'carousel', 'print', 'pair', 'replay',
 ]
 
+const FORMAT_NAMES: Record<Format, string> = { jpg: 'JPEG', png: 'PNG', webp: 'WebP' }
+
 const PRESET_META: Record<Preset, { title: string; sub: string; icon: typeof Sparkles }> = {
   quick: { title: 'Quick Save', sub: 'Best quality · full resolution', icon: Sparkles },
   post: { title: 'Post', sub: '4:5 · 1080 × 1350', icon: ImageIcon },
@@ -342,6 +344,20 @@ export function ExportSheet(props: {
     return originalRef.current.promise
   }, [photo])
   const backdropDown = useRef<boolean | null>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [moreBelow, setMoreBelow] = useState(false)
+  const checkOverflow = useCallback(() => {
+    const el = bodyRef.current
+    if (el) setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 4)
+  }, [])
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(checkOverflow)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
+  }, [checkOverflow])
   const titleId = useId()
   const noteId = useId()
 
@@ -435,6 +451,19 @@ export function ExportSheet(props: {
   }, [preset, image, recipe, effectiveMP, slides, slideAspect])
 
   const replayUnavailable = preset === 'replay' && steps.length < 2
+  // What the save produces: file type, count and how the photo is fitted.
+  const outcome = useMemo(() => {
+    const type = FORMAT_NAMES[format]
+    const framed = recipe.frame.style !== 'none'
+    switch (preset) {
+      case 'post': return `1 ${type} · ${framed ? 'frame reshaped to 4:5' : 'photo cropped to fill 4:5'}`
+      case 'story': return `1 ${type} · ${framed ? 'frame reshaped to 9:16' : 'photo fitted on a blurred 9:16 backdrop'}`
+      case 'carousel': return `1 ZIP · ${slides} JPEG slides cut from the photo`
+      case 'pair': return `1 ${type} · original and edit side by side`
+      case 'replay': return '1 video · MP4, or WebM where MP4 is unavailable'
+      default: return `1 ${type} · full resolution`
+    }
+  }, [preset, format, recipe.frame.style, slides])
   const imagePreset = preset !== 'replay'
   const showFormat = preset !== 'replay' && preset !== 'carousel'
   const showQuality = preset !== 'replay'
@@ -618,7 +647,7 @@ export function ExportSheet(props: {
         dismiss()
       }}
     >
-      <div className="export-panel">
+      <div className="export-panel" data-more-below={moreBelow || undefined}>
         <header className="export-head">
           <div className="export-heading">
             <p className="export-kicker">Finish</p>
@@ -632,7 +661,7 @@ export function ExportSheet(props: {
           </IconButton>
         </header>
 
-        <div className="export-body">
+        <div className="export-body" ref={bodyRef} onScroll={checkOverflow}>
           <fieldset className="export-options" disabled={busy}>
             <legend className="export-sr-only">Export options</legend>
 
@@ -664,8 +693,9 @@ export function ExportSheet(props: {
               })}
             </ToggleGroup>
 
-            <div className="export-summary">
+            <div className="export-summary" aria-live="polite">
               <span className="export-dims">{dimensions}</span>
+              <span className="export-outcome">{outcome}</span>
               <span>Saved as a new copy · original untouched</span>
             </div>
 
@@ -712,7 +742,17 @@ export function ExportSheet(props: {
               </div>
             )}
 
-            <details className="export-advanced">
+            <details
+              className="export-advanced"
+              onToggle={event => {
+                // Bring the expanded options above the fixed footer instead of
+                // leaving them clipped below the fold.
+                const el = event.currentTarget
+                if (!el.open) return
+                const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                requestAnimationFrame(() => el.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }))
+              }}
+            >
               <summary>Advanced export options</summary>
               <div className="export-advanced-body">
                 {showFormat && (

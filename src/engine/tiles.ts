@@ -100,8 +100,14 @@ export function tilePlan(w: number, h: number): TilePlan {
   return { w, h, long, T, tile: T, M, margin: M, one, nx, ny, count: tiles.length, tiles }
 }
 
-// Legacy fullOutSize uses the same original-to-working width ratio on both axes.
+// Output size in original pixels. With both original dimensions known, crop
+// and rotation are applied in that space so the long-edge downscale of the
+// working texture cannot round an extra pixel in (3000 x 2001 stays 2001, not
+// 2002). Without origH the legacy single width ratio is kept.
 export function fullOutSize(source: Source, p: Recipe): Dims {
+  if (source.origW && source.origH && (source.origW > source.w || source.origH > source.h)) {
+    return outSize({ w: source.origW, h: source.origH }, p.geo)
+  }
   const [ow, oh] = outSize(source, p.geo)
   const kx = source.origW && source.origW > source.w ? source.origW / source.w : 1
   return [Math.round(ow * kx), Math.round(oh * kx)]

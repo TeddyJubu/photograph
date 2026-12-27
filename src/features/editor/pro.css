@@ -243,8 +243,26 @@
 /* ----- add-mask grid ----- */
 
 .pro-panel .pro-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pro-panel .pro-add-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pro-panel .pro-add-caption {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.pro-panel .pro-add-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
 
@@ -685,3 +703,4 @@
     animation-duration: 1ms !important;
   }
 }
+.pro-panel .pro-add-group:last-child .pro-add-btn { grid-column: span 2; }

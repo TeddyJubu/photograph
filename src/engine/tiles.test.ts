@@ -221,7 +221,9 @@ describe('sizing', () => {
 
     // without origH the legacy single scale is kept
     expect(fullOutSize(source(1000, 750, { origW: 2000 }), newRecipe())).toEqual([2000, 1500])
-    expect(fullOutSize(source(1000, 750, { origW: 2000, origH: 1499 }), newRecipe())).toEqual([2000, 1500])
+    // with both original dimensions the odd edge is kept, not rounded up through the proxy
+    expect(fullOutSize(source(1000, 750, { origW: 2000, origH: 1499 }), newRecipe())).toEqual([2000, 1499])
+    expect(fullOutSize(source(2560, 1708, { origW: 3000, origH: 2001 }), newRecipe())).toEqual([3000, 2001])
   })
 
   test('exportDims keeps full size, long edge, megapixels and CPU texture caps', () => {

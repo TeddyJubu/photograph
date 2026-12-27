@@ -55,18 +55,29 @@ export type LayersPanelProps = LayerViewState & {
 // Constants
 // ---------------------------------------------------------------------------
 
-const ADD_ITEMS: readonly { kind: AddKind; name: string; icon: LucideIcon; title: string }[] = [
-  { kind: 'layer', name: 'Adjustment', icon: SlidersHorizontal, title: 'Add a full-frame non-destructive adjustment layer' },
-  { kind: 'brush', name: 'Brush', icon: Brush, title: 'Paint a mask by hand' },
-  { kind: 'linear', name: 'Linear', icon: MoveUpRight, title: 'Linear gradient' },
-  { kind: 'radial', name: 'Radial', icon: Circle, title: 'Radial gradient' },
-  { kind: 'sky', name: 'Sky', icon: Cloud, title: 'Detect the sky' },
-  { kind: 'subject', name: 'Subject', icon: UserRound, title: 'Detect the subject' },
-  { kind: 'skin', name: 'Skin', icon: Fingerprint, title: 'Skin tones, edges refined' },
-  { kind: 'lum', name: 'Luma', icon: SunMedium, title: 'Luminance range' },
-  { kind: 'color', name: 'Colour', icon: Palette, title: 'Colour range' },
-  { kind: 'object', name: 'Object', icon: Target, title: 'Click an object in the photo to select it' },
-  { kind: 'background', name: 'Blur BG', icon: Layers, title: 'Lens blur behind the subject' },
+type AddItem = { kind: AddKind; name: string; icon: LucideIcon; title: string }
+
+// Grouped by purpose so the eleven ways to add a layer scan as four choices.
+const ADD_GROUPS: readonly { label: string; items: readonly AddItem[] }[] = [
+  { label: 'Paint or draw', items: [
+    { kind: 'layer', name: 'Adjustment', icon: SlidersHorizontal, title: 'Add a full-frame non-destructive adjustment layer' },
+    { kind: 'brush', name: 'Brush', icon: Brush, title: 'Paint a mask by hand' },
+    { kind: 'linear', name: 'Linear', icon: MoveUpRight, title: 'Linear gradient' },
+    { kind: 'radial', name: 'Radial', icon: Circle, title: 'Radial gradient' },
+  ] },
+  { label: 'Detect', items: [
+    { kind: 'sky', name: 'Sky', icon: Cloud, title: 'Detect the sky' },
+    { kind: 'subject', name: 'Subject', icon: UserRound, title: 'Detect the subject' },
+    { kind: 'skin', name: 'Skin', icon: Fingerprint, title: 'Skin tones, edges refined' },
+    { kind: 'object', name: 'Object', icon: Target, title: 'Click an object in the photo to select it' },
+  ] },
+  { label: 'Select a range', items: [
+    { kind: 'lum', name: 'Luma', icon: SunMedium, title: 'Luminance range' },
+    { kind: 'color', name: 'Color', icon: Palette, title: 'Color range' },
+  ] },
+  { label: 'Effect', items: [
+    { kind: 'background', name: 'Blur background', icon: Layers, title: 'Lens blur behind the subject' },
+  ] },
 ]
 
 // Shapes offered when combining a component into the active layer.
@@ -78,7 +89,7 @@ const COMPONENT_KINDS: readonly { kind: AddKind; name: string; icon: LucideIcon;
   { kind: 'subject', name: 'Subject', icon: UserRound, title: 'Detect the subject' },
   { kind: 'skin', name: 'Skin', icon: Fingerprint, title: 'Skin tones, edges refined' },
   { kind: 'lum', name: 'Luma', icon: SunMedium, title: 'Luminance range' },
-  { kind: 'color', name: 'Colour', icon: Palette, title: 'Colour range' },
+  { kind: 'color', name: 'Color', icon: Palette, title: 'Color range' },
   { kind: 'object', name: 'Object', icon: Target, title: 'Click an object in the photo to select it' },
 ]
 
@@ -697,20 +708,6 @@ export function LayersPanel({
         </div>
       )}
 
-      <div className="pro-add" role="group" aria-label="Add a layer or mask">
-        {ADD_ITEMS.map(item => (
-          <button key={item.kind} type="button" className="pro-add-btn" title={item.title}
-            data-active={item.kind === 'object' && tool === 'object' || undefined}
-            onClick={() => onAddLayerOrMask(item.kind)}>
-            <item.icon /><span>{item.name}</span>
-          </button>
-        ))}
-      </div>
-
-      {count === 0 && (
-        <Note>Use a mask or adjustment layer to limit edits to part of the photo. Sky, Subject and Skin are worked out from the picture on this device.</Note>
-      )}
-
       {count > 0 && (
         <div className="pro-layer-stack" role="list" aria-label="Layers">
           {groups.map(group => renderGroup(group))}
@@ -719,6 +716,29 @@ export function LayersPanel({
 
       {renderEditor()}
       {!selected && count > 0 && <Note>Pick a layer to edit it, or add another.</Note>}
+
+      {/* Existing layers and the selected layer's settings come first; adding is below. */}
+      <div className="pro-add" role="group" aria-label="Add a layer or mask">
+        {count > 0 && <SectionTitle>Add a layer</SectionTitle>}
+        {ADD_GROUPS.map(group => (
+          <div key={group.label} className="pro-add-group" role="group" aria-label={group.label}>
+            <span className="pro-add-caption" aria-hidden="true">{group.label}</span>
+            <div className="pro-add-grid">
+              {group.items.map(item => (
+                <button key={item.kind} type="button" className="pro-add-btn" title={item.title}
+                  data-active={item.kind === 'object' && tool === 'object' || undefined}
+                  onClick={() => onAddLayerOrMask(item.kind)}>
+                  <item.icon /><span>{item.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {count === 0 && (
+        <Note>Use a mask or adjustment layer to limit edits to part of the photo. Sky, Subject and Skin are worked out from the picture on this device.</Note>
+      )}
     </div>
   )
 }

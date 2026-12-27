@@ -33,18 +33,14 @@
 }
 @keyframes ai-blink { to { visibility: hidden; } }
 
+/* Wrap instead of a hidden-scrollbar row, so every suggestion is visible and
+   reachable without horizontal scrolling. */
 .ai-suggestions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 24px), transparent);
-  padding-inline: 2px 24px;
-  margin-inline: -2px;
 }
-.ai-suggestions::-webkit-scrollbar { display: none; }
-.ai-suggestion { flex: none; }
+.ai-suggestion { flex: none; max-width: 100%; white-space: normal; text-align: left; }
 
 @media (prefers-reduced-motion: reduce) {
   .ai-caret { animation: none; }

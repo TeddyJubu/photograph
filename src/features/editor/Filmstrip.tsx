@@ -9,7 +9,7 @@ import {
   LoaderCircle,
   Trophy,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { focusScore } from '../../engine/analysis/assist'
 import { openPhoto, type OpenPhoto } from '../../engine/open'
 import { rawExtensions, type Photo } from '../../photos'
@@ -116,6 +116,7 @@ export function Filmstrip({ photos, index, select, rating, flag, notify, onImpor
   const abortRef = useRef<AbortController | null>(null)
 
   const count = photos.length
+  const hintId = useId()
   const batchKey = useMemo(() => batchSignature(photos), [photos])
 
   // A new batch invalidates any measurement or in-flight decode from the old one.
@@ -318,7 +319,8 @@ export function Filmstrip({ photos, index, select, rating, flag, notify, onImpor
             </IconButton>
           )}
         </span>
-        <div className="strip-modes" role="group" aria-label="Culling views">
+        {count < 2 && <span className="film-hint" id={hintId}>Add another photo to compare or survey</span>}
+        <div className="strip-modes" role="group" aria-label="Culling views" aria-describedby={count < 2 ? hintId : undefined}>
           <IconButton
             aria-pressed={mode === 'compare'}
             disabled={count < 2}

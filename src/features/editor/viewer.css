@@ -49,7 +49,33 @@
   background: var(--chrome);
 }
 .inspector .ui-panel,
-.inspector .pro-panel { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.inspector .pro-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* Room below the last control; keyboard focus never lands under the sticky
+     section tabs (top) or the panel edge (bottom). */
+  padding-bottom: 28px;
+  scroll-padding-block: 64px 40px;
+  scrollbar-gutter: stable;
+}
+/* macOS hides overlay scrollbars until you scroll, which hid the Finish frames
+   and Pro sections below the fold. A custom WebKit scrollbar stays visible.
+   (Standard scrollbar-width/-color must stay auto or WebKit ignores these.) */
+.inspector .ui-panel::-webkit-scrollbar,
+.inspector .pro-panel::-webkit-scrollbar { width: 10px; }
+.inspector .ui-panel::-webkit-scrollbar-track,
+.inspector .pro-panel::-webkit-scrollbar-track { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.inspector .ui-panel::-webkit-scrollbar-thumb,
+.inspector .pro-panel::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 34%, transparent) padding-box;
+}
+.inspector .ui-panel::-webkit-scrollbar-thumb:hover,
+.inspector .pro-panel::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 50%, transparent); }
 .inspector .assistant { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .inspector-note { padding: 14px var(--studio-inset); }
 

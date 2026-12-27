@@ -90,6 +90,8 @@ function hslGrad(hue: number, mode: number): string {
 // ProPanel
 // ---------------------------------------------------------------------------
 
+const ADD_BRUSH = 'Add mask: Brush'
+
 export function ProPanel({
   image, recipe, change, notify, photoName, tool, setTool, point, tab, setTab,
   layers, onBrushChange, history, snapshots, versions,
@@ -191,38 +193,19 @@ export function ProPanel({
 
   // ----- tools -----
 
-  function ensureBrush() {
+  // Entering Brush only selects an existing brush mask; the first stroke
+  // creates one (see brushPoint), so picking the tool never adds an edit.
+  function selectBrushMask() {
     if (selected?.type === 'brush') return
     const existing = recipe.masks.findIndex(m => m.type === 'brush')
-    if (existing >= 0) { setSelectedMask(existing); return }
-    if (recipe.masks.length >= MAX_MASKS) {
-      notify(`A photo can carry ${MAX_MASKS} masks. Delete one to add another.`)
-      return
-    }
-    const next = cloneRecipe(recipe)
-    const mask = newMask('brush', { raster: new Uint8Array(MASK_RES * MASK_RES) })
-    next.masks.push(mask)
-    emit(next, 'Add mask: ' + mask.name)
-    setSelectedMask(next.masks.length - 1)
+    if (existing >= 0) setSelectedMask(existing)
   }
 
-  function toolHint(next: Tool): string {
-    if (next === 'brush') return 'Paint on the photo to build the mask. Turn on Erase to remove.'
-    if (next === 'heal') return 'Click a blemish to heal it. Click a spot again to remove it.'
-    if (next === 'clone') return 'Click to clone from a nearby source. Click a spot again to remove it.'
-    if (next === 'object') return 'Click an object in the photo to select it.'
-    if (next === 'eyedropper') return selected?.type === 'color'
-      ? 'Click the color in the photo to select it.'
-      : 'Click something that should be neutral grey.'
-    return ''
-  }
-
+  // Each tool's context card carries its instructions, so no toast repeats them.
   function activateTool(next: Tool) {
-    if (next === 'brush') ensureBrush()
+    if (next === 'brush') selectBrushMask()
     if (tool === next) return
     setTool(next)
-    const hint = toolHint(next)
-    if (hint) notify(hint)
   }
 
   // Report the brush cursor to the parent so it can render it on the canvas.
@@ -239,18 +222,8 @@ export function ProPanel({
       return
     }
     if (kind === 'brush') {
-      if (selected?.type === 'brush') { activateTool('brush'); return }
-      const existing = recipe.masks.findIndex(m => m.type === 'brush')
-      if (existing >= 0) { setSelectedMask(existing); activateTool('brush'); return }
-      const next = cloneRecipe(recipe)
-      const mask = newMask('brush', { raster: new Uint8Array(MASK_RES * MASK_RES) })
-      next.masks.push(mask)
-      emit(next, 'Add mask: ' + mask.name)
-      setSelectedMask(next.masks.length - 1)
-      if (tool !== 'brush') {
-        setTool('brush')
-        notify(toolHint('brush'))
-      }
+      // The first stroke creates the mask, so an unpainted Brush never lands in history.
+      activateTool('brush')
       return
     }
     if (kind === 'linear' || kind === 'radial' || kind === 'lum' || kind === 'color' || kind === 'layer') {
@@ -349,10 +322,7 @@ export function ProPanel({
       : newMask(kind)
     insertComponent(headIndex, mask, op)
     if (kind === 'brush') {
-      if (tool !== 'brush') {
-        setTool('brush')
-        notify(toolHint('brush'))
-      }
+      setTool('brush')
     } else {
       notify(`${mask.name} combined into the layer`)
     }
@@ -443,12 +413,25 @@ export function ProPanel({
   }
 
   function brushPoint(src: [number, number]) {
-    const next = cloneRecipe(recipe)
-    const mask = cur >= 0 ? next.masks[cur] : undefined
-    if (!mask || mask.type !== 'brush') {
-      notify('Select or add a Brush mask to paint.')
-      return
+    const s = stroke.current
+    // Continue from the in-flight preview so the stroke that created the mask
+    // keeps painting into it before React re-renders with the new selection.
+    const next = cloneRecipe(s.latest ?? recipe)
+    let index = next.masks[cur]?.type === 'brush' ? cur : next.masks.findIndex(m => m.type === 'brush')
+    let label = brush.erase ? 'Brush erase' : 'Brush stroke'
+    if (s.latest && s.label === ADD_BRUSH) label = ADD_BRUSH
+    if (index < 0) {
+      if (brush.erase) { notify('Nothing to erase yet: paint first to add a Brush mask.'); return }
+      if (next.masks.length >= MAX_MASKS) {
+        notify(`A photo can carry ${MAX_MASKS} masks. Delete one to add another.`)
+        return
+      }
+      next.masks.push(newMask('brush', { raster: new Uint8Array(MASK_RES * MASK_RES) }))
+      index = next.masks.length - 1
+      label = ADD_BRUSH
     }
+    if (index !== cur) setSelectedMask(index)
+    const mask = next.masks[index]
     const raster = new Uint8Array(mask.raster ?? new Uint8Array(MASK_RES * MASK_RES))
     if (!stampBrush(raster, image.source, src, brush)) return
     mask.raster = raster
@@ -457,8 +440,6 @@ export function ProPanel({
       mask.edgeShift = 0
       mask.edgeFeather = 0
     }
-    const label = brush.erase ? 'Brush erase' : 'Brush stroke'
-    const s = stroke.current
     change(next, label, true)
     s.latest = next
     s.label = label
@@ -661,7 +642,9 @@ export function ProPanel({
             onPreview={v => setBrush(b => ({ ...b, flow: v }))} onCommit={v => setBrush(b => ({ ...b, flow: v }))} />
           <Note>{brush.erase
             ? 'Drag on the photo to erase from the selected brush mask.'
-            : 'Drag on the photo to paint the selected brush mask.'}</Note>
+            : selected?.type === 'brush'
+              ? 'Drag on the photo to paint the selected brush mask.'
+              : 'Drag on the photo to paint. Your first stroke adds a Brush mask.'}</Note>
         </div>
       )
     }
