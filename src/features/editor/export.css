@@ -108,19 +108,31 @@ dialog.export-sheet::backdrop {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 4px 22px 26px;
-  scroll-padding-bottom: 24px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  padding: 4px 22px 32px;
+  scroll-padding-block: 16px 40px;
+  scrollbar-gutter: stable;
 }
 
+/* Always-visible scrollbar (macOS overlay bars hid the cut-off options).
+   scrollbar-width/-color stay auto so WebKit honours these pseudo-elements. */
 .export-sheet .export-body::-webkit-scrollbar {
-  width: 8px;
+  width: 10px;
+}
+
+.export-sheet .export-body::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .export-sheet .export-body::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
+  min-height: 32px;
+  border: 2px solid transparent;
   border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ink) 34%, transparent) padding-box;
+}
+
+/* Overflow cue: a soft edge above the footer while more options sit below. */
+.export-sheet .export-panel[data-more-below] .export-foot {
+  box-shadow: 0 -10px 18px -12px color-mix(in srgb, var(--ink) 40%, transparent);
 }
 
 .export-sheet .export-options {

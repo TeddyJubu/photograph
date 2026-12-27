@@ -490,7 +490,7 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
       </div>
 
       </div>
-      <footer><LockKeyhole aria-hidden="true" /> Your originals stay private and unchanged on this device.</footer>
+      <footer><LockKeyhole aria-hidden="true" /> Your originals stay unchanged on this device. The optional Assistant sends only a small preview and your edit settings, and only when you ask.</footer>
     </main>
   )
 }

@@ -12,6 +12,7 @@ import {
 import { Check, ChevronDown, Cloud, Terminal } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../ui'
+import { SNAPSHOT_MAX_EDGE } from './context'
 import { DEFAULT_PROVIDER, isProvider, PROVIDERS, providers, type Provider } from './providers'
 import './provider.css'
 
@@ -254,10 +255,11 @@ export function ProviderSettings({
       {info.cli ? <>
         <div className="prov-privacy">
           <p>
-            <strong>Runs on this Mac.</strong> Only downscaled previews, your numeric adjustment
-            values and statistics, the matching skill guide excerpts and your prompt are passed to
-            the <code>{info.cli.bin}</code> command, which sends them to {info.cli.vendor} with the
-            account you signed in to there. A request can inspect the photo, consult the built-in
+            <strong>Runs on this Mac.</strong> Your original file never leaves it. Only downscaled
+            previews (up to {SNAPSHOT_MAX_EDGE} px), your numeric adjustment values and statistics,
+            the matching skill guide excerpts, your prompt and earlier messages in this chat are
+            passed to the <code>{info.cli.bin}</code> command, which sends them to {info.cli.vendor}
+            with the account you signed in to there. A request can inspect the photo, consult the built-in
             photo-editing guide and compare a rendered suggestion — up to four calls per edit, six
             when comparing alternatives — which may count against your plan. No API key is stored,
             and it runs with no tools in an empty folder. Use the model <code>default</code> for the
@@ -274,9 +276,10 @@ export function ProviderSettings({
       </> : <>
       <div className="prov-privacy">
         <p>
-          <strong>External provider.</strong> Only downscaled previews, your numeric adjustment
-          values and statistics, the matching skill guide excerpts and your prompt are sent
-          directly to {info.name} when you ask. A request can inspect the photo, consult the
+          <strong>External provider.</strong> Your original file never leaves this device. Only
+          downscaled previews (up to {SNAPSHOT_MAX_EDGE} px), your numeric adjustment values and
+          statistics, the matching skill guide excerpts, your prompt and earlier messages in this
+          chat are sent directly to {info.name} when you ask. A request can inspect the photo, consult the
           built-in photo-editing guide and compare a rendered suggestion — up to four calls per
           edit, six when comparing alternatives — which your provider may charge for. Nothing is
           applied until you Apply.{' '}

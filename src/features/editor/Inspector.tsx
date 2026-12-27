@@ -26,6 +26,7 @@ import { ruleVersions, type RuleVersion } from '../../engine/analysis/enhance'
 import { proxyPlanes, type PixelGrid } from '../../engine/analysis/mask-grid'
 import { frameLayout, paintFrame, rrect, type Rect } from '../../engine/frame'
 import { EngineSession } from '../../engine/gl/engine'
+import { fullOutSize } from '../../engine/tiles'
 import { ASPECTS, aspectValue, fitCrop, frameSize, outSize } from '../../engine/math/geometry'
 import { lookById, lookIds } from '../../engine/model/looks'
 import {
@@ -638,7 +639,8 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
   const img = image.source
   const geo = recipe.geo
   const moreEdited = (geo.perspV ?? 0) !== 0 || (geo.perspH ?? 0) !== 0
-  const [ow, oh] = outSize(img, geo)
+  // Saved-file size in original pixels, not the downscaled editing preview.
+  const [ow, oh] = fullOutSize(img, recipe)
 
   function refit(next: Geometry): Crop {
     const base = cropBase.current

@@ -549,7 +549,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
               : <IconButton type="submit" variant="primary" className="chat-send" aria-label={`Send to ${scope.name}`}
                 title={`Send to ${scope.name} (Enter)`} disabled={!canSend}><ArrowUp /></IconButton>}
           </div>
-          {desktop && <p className="chat-disclosure">For edits, {scope.name} checks {SNAPSHOT_MAX_EDGE} px previews against your request. Up to 4 calls per edit, 6 for alternatives. Charges may apply.</p>}
+          {desktop && <p className="chat-disclosure">Sending shares a {SNAPSHOT_MAX_EDGE} px preview, your adjustment values, this message and earlier ones in this chat with {scope.name}. Your original file stays here. Up to 4 calls per edit, 6 for alternatives; charges may apply.</p>}
         </div>
       </form>
     </>}

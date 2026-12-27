@@ -342,6 +342,20 @@ export function ExportSheet(props: {
     return originalRef.current.promise
   }, [photo])
   const backdropDown = useRef<boolean | null>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [moreBelow, setMoreBelow] = useState(false)
+  const checkOverflow = useCallback(() => {
+    const el = bodyRef.current
+    if (el) setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 4)
+  }, [])
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(checkOverflow)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
+  }, [checkOverflow])
   const titleId = useId()
   const noteId = useId()
 
@@ -618,7 +632,7 @@ export function ExportSheet(props: {
         dismiss()
       }}
     >
-      <div className="export-panel">
+      <div className="export-panel" data-more-below={moreBelow || undefined}>
         <header className="export-head">
           <div className="export-heading">
             <p className="export-kicker">Finish</p>
@@ -632,7 +646,7 @@ export function ExportSheet(props: {
           </IconButton>
         </header>
 
-        <div className="export-body">
+        <div className="export-body" ref={bodyRef} onScroll={checkOverflow}>
           <fieldset className="export-options" disabled={busy}>
             <legend className="export-sr-only">Export options</legend>
 
@@ -712,7 +726,17 @@ export function ExportSheet(props: {
               </div>
             )}
 
-            <details className="export-advanced">
+            <details
+              className="export-advanced"
+              onToggle={event => {
+                // Bring the expanded options above the fixed footer instead of
+                // leaving them clipped below the fold.
+                const el = event.currentTarget
+                if (!el.open) return
+                const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                requestAnimationFrame(() => el.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }))
+              }}
+            >
               <summary>Advanced export options</summary>
               <div className="export-advanced-body">
                 {showFormat && (
