@@ -30,6 +30,8 @@ const PRESET_ORDER: readonly Preset[] = [
   'quick', 'post', 'story', 'carousel', 'print', 'pair', 'replay',
 ]
 
+const FORMAT_NAMES: Record<Format, string> = { jpg: 'JPEG', png: 'PNG', webp: 'WebP' }
+
 const PRESET_META: Record<Preset, { title: string; sub: string; icon: typeof Sparkles }> = {
   quick: { title: 'Quick Save', sub: 'Best quality · full resolution', icon: Sparkles },
   post: { title: 'Post', sub: '4:5 · 1080 × 1350', icon: ImageIcon },
@@ -449,6 +451,19 @@ export function ExportSheet(props: {
   }, [preset, image, recipe, effectiveMP, slides, slideAspect])
 
   const replayUnavailable = preset === 'replay' && steps.length < 2
+  // What the save produces: file type, count and how the photo is fitted.
+  const outcome = useMemo(() => {
+    const type = FORMAT_NAMES[format]
+    const framed = recipe.frame.style !== 'none'
+    switch (preset) {
+      case 'post': return `1 ${type} · ${framed ? 'frame reshaped to 4:5' : 'photo cropped to fill 4:5'}`
+      case 'story': return `1 ${type} · ${framed ? 'frame reshaped to 9:16' : 'photo fitted on a blurred 9:16 backdrop'}`
+      case 'carousel': return `1 ZIP · ${slides} JPEG slides cut from the photo`
+      case 'pair': return `1 ${type} · original and edit side by side`
+      case 'replay': return '1 video · MP4, or WebM where MP4 is unavailable'
+      default: return `1 ${type} · full resolution`
+    }
+  }, [preset, format, recipe.frame.style, slides])
   const imagePreset = preset !== 'replay'
   const showFormat = preset !== 'replay' && preset !== 'carousel'
   const showQuality = preset !== 'replay'
@@ -678,8 +693,9 @@ export function ExportSheet(props: {
               })}
             </ToggleGroup>
 
-            <div className="export-summary">
+            <div className="export-summary" aria-live="polite">
               <span className="export-dims">{dimensions}</span>
+              <span className="export-outcome">{outcome}</span>
               <span>Saved as a new copy · original untouched</span>
             </div>
 

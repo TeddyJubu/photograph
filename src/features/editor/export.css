@@ -267,6 +267,12 @@ dialog.export-sheet::backdrop {
   color: var(--muted);
 }
 
+.export-sheet .export-outcome {
+  flex: 1 1 100%;
+  order: 3;
+  color: var(--ink);
+}
+
 .export-sheet .export-dims {
   font-weight: 650;
   color: var(--ink);

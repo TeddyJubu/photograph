@@ -316,15 +316,12 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  opacity: 0.8;
-  transition: opacity var(--duration-fast) ease, color var(--duration-fast) ease;
+  /* Full --muted: dimmed to 80% it measured 4.1:1 on light chrome, under AA for 11px text. */
+  transition: color var(--duration-fast) ease;
 }
-.ui-slider:hover .ui-slider__value,
-.ui-slider:focus-within .ui-slider__value,
-.ui-slider[data-dragging] .ui-slider__value { opacity: 1; }
 .ui-slider[data-dragging] .ui-slider__value { color: var(--accent); font-weight: 600; }
 .ui-slider[data-disabled] .ui-slider__label { color: var(--muted); }
-.ui-slider[data-disabled] .ui-slider__value { opacity: 0.65; }
+.ui-slider[data-disabled] .ui-slider__value { opacity: 0.8; }
 .ui-slider[data-compact] .ui-slider__head { justify-content: flex-end; }
 .ui-slider[data-compact] .ui-slider__label { display: none; }
 .ui-slider[data-compact] .ui-slider__value { min-width: 0; font-size: 10px; }

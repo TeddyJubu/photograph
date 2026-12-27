@@ -50,7 +50,7 @@ import type { OpenPhoto } from '../../engine/open'
 import { cloneRecipe } from '../../engine/replay'
 import type { AdjustTab, InspectorProps } from './contract'
 import { histFrom, paintHistogram } from './histogram'
-import { Button, Chip, IconButton, IconToggle, Note, Section, Slider, Swatch } from '../../ui'
+import { Button, Chip, IconButton, IconToggle, Note, Section, SectionTitle, Slider, Swatch } from '../../ui'
 import './inspector.css'
 
 type Change = InspectorProps['change']
@@ -80,14 +80,15 @@ const FRAME_COLORS: readonly { value: string; name: string }[] = [
 const FRAME_ASPECT_LABELS: Record<FrameAspect, string> = {
   fit: 'Fit', '1:1': '1:1', '4:5': '4:5', '9:16': '9:16', '3:2': '3:2',
 }
+// Every ratio reads the same way: ratio first, then its shape.
 const ASPECT_CHOICES: readonly (readonly [Aspect, string, string])[] = [
-  ['orig', 'Original', 'Original aspect'],
-  ['free', 'Free', 'Free crop'],
-  ['1:1', 'Square', 'Square 1:1'],
-  ['4:5', '4:5', 'Portrait 4:5'],
-  ['5:4', '5:4', 'Landscape 5:4'],
-  ['9:16', '9:16', 'Story 9:16'],
-  ['16:9', 'Wide 16:9', 'Wide 16:9'],
+  ['orig', 'Original', ''],
+  ['free', 'Free', ''],
+  ['1:1', '1:1', 'Square'],
+  ['4:5', '4:5', 'Portrait'],
+  ['5:4', '5:4', 'Landscape'],
+  ['9:16', '9:16', 'Story'],
+  ['16:9', '16:9', 'Wide'],
 ]
 const ALIGN_CHOICES = [
   ['left', 'Align left', AlignLeft],
@@ -731,19 +732,23 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
 
   return (
     <>
-      <Section first title="Aspect" aria-label="Aspect">
-        <div className="insp-chip-grid">
-          {ASPECT_CHOICES.map(([id, name, title]) => (
-            <Chip
-              key={id}
-              pressed={geo.aspect === id}
-              onPressedChange={() => setAspect(id, title)}
-              title={title}
-              aria-label={title}
-            >
-              {name}
-            </Chip>
-          ))}
+      <Section first title="Aspect" aria-label="Aspect"
+        aside={<span className="ui-count" title="Size of the saved file">Saves at {ow} × {oh} px</span>}>
+        <div className="insp-chip-grid insp-aspects">
+          {ASPECT_CHOICES.map(([id, ratio, shape]) => {
+            const label = shape ? `${ratio} ${shape}` : ratio
+            return (
+              <Chip
+                key={id}
+                pressed={geo.aspect === id}
+                onPressedChange={() => setAspect(id, label)}
+                title={id === 'orig' ? 'Keep the photo’s own aspect' : id === 'free' ? 'Crop to any shape' : label}
+                aria-label={label}
+              >
+                {shape ? <><b>{ratio}</b><small>{shape}</small></> : ratio}
+              </Chip>
+            )
+          })}
         </div>
       </Section>
 
@@ -757,7 +762,8 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
         <Button className="insp-wide" onClick={level} title="Find the horizon and straighten automatically">
           <ScanLine aria-hidden="true" /> Auto level
         </Button>
-        <div className="insp-actions">
+        <SectionTitle>Rotate &amp; flip</SectionTitle>
+        <div className="insp-actions" role="group" aria-label="Rotate and flip">
           <Button aria-label="Rotate left" title="Rotate left" onClick={() => rotate(-1)}><RotateCcw aria-hidden="true" /></Button>
           <Button aria-label="Rotate right" title="Rotate right" onClick={() => rotate(1)}><RotateCw aria-hidden="true" /></Button>
           <Button aria-label="Flip horizontal" title="Flip horizontal" onClick={flipH}><FlipHorizontal2 aria-hidden="true" /></Button>
@@ -781,7 +787,7 @@ function CropPanel({ image, recipe, change, notify }: PanelBase) {
       </More>
 
       <div className="insp-crop-foot">
-        <span>Output {ow} × {oh} px</span>
+        <span />
         <Button variant="ghost" size="sm" disabled={!geoEdited(geo)} onClick={reset}>Reset crop</Button>
       </div>
     </>
@@ -1414,18 +1420,19 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
         <Slider
           label="Intensity"
           ariaLabel="Enhancement intensity"
-          value={intensity}
+          value={enhanced ? intensity : 0}
           min={0}
           max={100}
           step={1}
           defaultValue={100}
-          format={enhanced ? fmtPercent : () => '—'}
+          format={enhanced ? fmtPercent : () => 'Off'}
           gradient={enhanced ? GRAD.enhance : undefined}
           disabled={!enhanced}
-          title="How strongly Enhance is applied"
+          title={enhanced ? 'How strongly Enhance is applied' : 'Run Auto enhance first to tune its strength'}
           onPreview={v => setIntensity(v, true)}
           onCommit={v => setIntensity(v, false)}
         />
+        {!enhanced && <p className="insp-enhance-hint">Run Auto enhance to tune its strength. Your other edits are unaffected.</p>}
       </section>
 
       <Tabs value={tab} onValueChange={value => { if (value) setTab(value as TabId) }} className="insp-tabs">
@@ -1433,7 +1440,7 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
           <TabsList className="insp-tabs-list" aria-label="Adjustment sections">
             <TabsIndicator className="insp-tabs-indicator" />
             {TABS.map(([id, label]) => (
-              <TabsTab key={id} value={id} className="insp-tab">
+              <TabsTab key={id} value={id} className="insp-tab" title={edits[id] ? `${label} · edited` : undefined}>
                 <span className="insp-tab-text">
                   {label}
                   {edits[id] && (
@@ -1446,6 +1453,9 @@ export function Inspector({ image, recipe, change, notify, intensity, setIntensi
               </TabsTab>
             ))}
           </TabsList>
+          {Object.values(edits).some(Boolean) && (
+            <p className="insp-legend" aria-hidden="true"><span className="insp-dot" /> Edited section</p>
+          )}
         </div>
 
         <TabsPanel value="looks" className="insp-tab-panel" keepMounted>

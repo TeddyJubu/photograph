@@ -54,9 +54,10 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  /* Room below the last control, and keyboard focus never lands under the edge. */
+  /* Room below the last control; keyboard focus never lands under the sticky
+     section tabs (top) or the panel edge (bottom). */
   padding-bottom: 28px;
-  scroll-padding-block: 16px 40px;
+  scroll-padding-block: 64px 40px;
   scrollbar-gutter: stable;
 }
 /* macOS hides overlay scrollbars until you scroll, which hid the Finish frames

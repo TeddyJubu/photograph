@@ -99,21 +99,28 @@ main.welcome {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scroll-padding-inline: 6px;
 }
 
+/* Always-visible bar (scrollbar-width/-color stay auto so WebKit uses it). */
 .welcome .recent-list::-webkit-scrollbar {
   height: 8px;
 }
 
 .welcome .recent-list::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
   border-radius: 999px;
 }
 
 .welcome .recent-list::-webkit-scrollbar-track {
-  background: transparent;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-radius: 999px;
+}
+
+.welcome .rail-nav {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
 }
 
 .welcome .recent-list > li {
@@ -409,6 +416,13 @@ main.welcome {
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
+}
+
+.welcome .folder-hint {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .welcome .folder-item {

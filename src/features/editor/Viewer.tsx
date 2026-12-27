@@ -675,9 +675,10 @@ function Editor({
         <Button variant="ghost" aria-label="Redo" title={`Redo (${redoHint.text})`} aria-keyshortcuts={redoHint.ariaKeyshortcuts}
           disabled={steps.length === history.steps.length} onClick={() => undo(1)}><Redo2 aria-hidden="true" /></Button>
         <span className="studio-divider" aria-hidden="true" />
-        <Button aria-label="Compare" aria-pressed={split} title="Split comparison (C)" onClick={() => setSplit(v => !v)}
+        <Button aria-label="Before/After compare" aria-pressed={split}
+          title="Split before/after view (C) · hold Space or Shift-press to see the original" onClick={() => setSplit(v => !v)}
           onPointerDown={e => { if (e.shiftKey) { e.currentTarget.setPointerCapture(e.pointerId); setCompare(true) } }}
-          onLostPointerCapture={() => setCompare(false)}><Columns2 aria-hidden="true" /><span className="studio-action-label">Compare</span></Button>
+          onLostPointerCapture={() => setCompare(false)}><Columns2 aria-hidden="true" /><span className="studio-action-label">Before/After</span></Button>
         <Button variant="primary" onClick={() => setExporting(true)} aria-label="Export" title={`Export (${exportHint.text})`}
           aria-keyshortcuts={exportHint.ariaKeyshortcuts}><Download aria-hidden="true" /><span className="studio-action-label">Export</span></Button>
       </header>

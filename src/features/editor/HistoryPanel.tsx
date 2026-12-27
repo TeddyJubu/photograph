@@ -95,7 +95,7 @@ export function HistoryPanel({
             </div>
           ))}
         </div>
-        <Note>Pick any step to jump back to it. Steps after the current one stay available, so looking back never loses your redo. Undo and Redo live in the top bar.</Note>
+        <Note>Pick a step to jump back; later steps stay available to redo.</Note>
       </div>
 
       <div className="pro-section">
@@ -160,7 +160,7 @@ export function HistoryPanel({
           <Button variant="primary" onClick={takeSnapshot}>Take</Button>
         </div>
         {snaps.length === 0
-          ? <Note>No snapshots of this photo yet. A snapshot keeps the whole edit, masks included, so you can compare versions.</Note>
+          ? <Note>No snapshots yet. A snapshot saves the whole edit, masks included.</Note>
           : (
             <div className="pro-list pro-scroll" role="list" aria-label="Snapshots">
               {snaps.map((snap, i) => (

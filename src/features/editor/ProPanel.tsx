@@ -201,23 +201,11 @@ export function ProPanel({
     if (existing >= 0) setSelectedMask(existing)
   }
 
-  function toolHint(next: Tool): string {
-    if (next === 'brush') return 'Paint on the photo to build the mask. Turn on Erase to remove.'
-    if (next === 'heal') return 'Click a blemish to heal it. Click a spot again to remove it.'
-    if (next === 'clone') return 'Click to clone from a nearby source. Click a spot again to remove it.'
-    if (next === 'object') return 'Click an object in the photo to select it.'
-    if (next === 'eyedropper') return selected?.type === 'color'
-      ? 'Click the color in the photo to select it.'
-      : 'Click something that should be neutral grey.'
-    return ''
-  }
-
+  // Each tool's context card carries its instructions, so no toast repeats them.
   function activateTool(next: Tool) {
     if (next === 'brush') selectBrushMask()
     if (tool === next) return
     setTool(next)
-    const hint = toolHint(next)
-    if (hint) notify(hint)
   }
 
   // Report the brush cursor to the parent so it can render it on the canvas.
@@ -235,7 +223,7 @@ export function ProPanel({
     }
     if (kind === 'brush') {
       // The first stroke creates the mask, so an unpainted Brush never lands in history.
-      if (tool === 'brush') { selectBrushMask(); notify(toolHint('brush')) } else activateTool('brush')
+      activateTool('brush')
       return
     }
     if (kind === 'linear' || kind === 'radial' || kind === 'lum' || kind === 'color' || kind === 'layer') {
@@ -334,10 +322,7 @@ export function ProPanel({
       : newMask(kind)
     insertComponent(headIndex, mask, op)
     if (kind === 'brush') {
-      if (tool !== 'brush') {
-        setTool('brush')
-        notify(toolHint('brush'))
-      }
+      setTool('brush')
     } else {
       notify(`${mask.name} combined into the layer`)
     }

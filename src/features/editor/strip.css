@@ -99,6 +99,25 @@
   flex: none;
 }
 
+/* One photo: the strip collapses to its header row (count, Import, culling
+   views) so the canvas keeps the height; the lone thumbnail repeated the photo. */
+.filmstrip[data-single] {
+  min-height: 0;
+}
+
+.filmstrip[data-single] .filmstrip-deck {
+  display: none;
+}
+
+.film-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .filmstrip-deck {
   display: flex;
   align-items: center;

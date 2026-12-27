@@ -195,6 +195,22 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+.insp-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 2px 0;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.insp-enhance-hint {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .insp-tab-panel {
   display: flex;
   flex-direction: column;
@@ -515,6 +531,18 @@
   padding-inline: 4px;
   font-size: 11px;
 }
+
+.insp-aspects .ui-chip {
+  flex-direction: column;
+  gap: 0;
+  height: auto;
+  min-height: 34px;
+  padding-block: 3px;
+  line-height: 1.15;
+}
+
+.insp-aspects .ui-chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.insp-aspects .ui-chip small { font-size: 9.5px; opacity: 0.75; }
 
 .insp-chip-row {
   display: grid;

@@ -1,10 +1,10 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { useShortcutHint } from '@ui-sdk/react/shortcuts'
 import {
-  ArrowLeft, ArrowRight, Flag, Folder, FolderOpen, FolderPlus, Image as ImageIcon,
+  ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, Image as ImageIcon,
   LockKeyhole, RefreshCw, Star,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseLayerGroups } from '../../engine/model/layers'
 import { extensions, type Photo } from '../../photos'
 import { reopen } from '../../storage/edits'
@@ -146,6 +146,21 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
   const desktop = isTauri()
   const [index, setIndex] = useState(0)
   const [entries, setEntries] = useState<Entry[]>([])
+  // Recent-edits rail: previous/next controls, enabled only when there is
+  // more to scroll in that direction.
+  const rail = useRef<HTMLUListElement>(null)
+  const [railEdge, setRailEdge] = useState({ start: true, end: true })
+  const measureRail = useCallback(() => {
+    const el = rail.current
+    if (!el) return
+    setRailEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 })
+  }, [])
+  const scrollRail = (dir: -1 | 1) => {
+    const el = rail.current
+    if (!el) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.8), behavior: reduce ? 'auto' : 'smooth' })
+  }
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [recentLoading, setRecentLoading] = useState(true)
   const [recentNotice, setRecentNotice] = useState<Notice | null>(null)
@@ -339,6 +354,16 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
     }
   }
 
+  useEffect(() => {
+    const el = rail.current
+    if (!el) return
+    measureRail()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureRail)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [measureRail, entries.length, recentLoading])
+
   return (
     <main className="welcome home">
       <header className="studio-header" data-tauri-drag-region>
@@ -372,16 +397,16 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
                 return (
                   <li key={folder.id}>
                     <button type="button" className="folder-item" onClick={() => void revisitFolder(folder)}
-                      title={renew ? `Reauthorize ${folder.name}` : `Open ${folder.name}`}>
-                      <span className="sr-only">{renew ? 'Reauthorize folder ' : 'Open linked folder '}</span>
+                      title={renew ? `Choose ${folder.name} again to reopen it` : `Open ${folder.name}`}>
+                      <span className="sr-only">{renew ? 'Renew access to folder ' : 'Open linked folder '}</span>
                       {renew
                         ? <RefreshCw className="folder-icon" aria-hidden="true" />
                         : <Folder className="folder-icon" aria-hidden="true" />}
                       <span className="folder-copy">
                         <span className="folder-name">{folder.name}</span>
                         <span className="folder-meta">
-                          {folder.count} {folder.count === 1 ? 'photo' : 'photos'}
-                          {renew && <> · <span className="folder-reauth">Reauthorize</span></>}
+                          {folder.count} {folder.count === 1 ? 'photo' : 'photos'}{renew && ' when last opened'}
+                          {renew && <> · <span className="folder-reauth">Renew access</span></>}
                         </span>
                       </span>
                       <ArrowRight className="folder-go" aria-hidden="true" />
@@ -390,6 +415,12 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
                 )
               })}
             </ul>
+            {folders.some(folder => !folder.authorized) && (
+              <p className="folder-hint">
+                Folder access resets each time Photograph restarts. Choose the folder again to reopen
+                it; your photos and edits are untouched.
+              </p>
+            )}
           </section>
         )}
         <h2>Try a sample</h2>
@@ -421,6 +452,14 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
           <div className="section-head">
             <h2 id="recent-heading">Recent Edits</h2>
             {entries.length > 0 && <span className="count-pill" aria-label={`${entries.length} recent edits`}>{entries.length}</span>}
+            {entries.length > 0 && !(railEdge.start && railEdge.end) && (
+              <span className="rail-nav">
+                <IconButton aria-label="Scroll recent edits back" title="Previous" disabled={railEdge.start}
+                  onClick={() => scrollRail(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
+                <IconButton aria-label="Scroll recent edits forward" title="Next" disabled={railEdge.end}
+                  onClick={() => scrollRail(1)}><ChevronRight aria-hidden="true" /></IconButton>
+              </span>
+            )}
           </div>
           {recentLoading ? (
             <p className="recent-empty" role="status">Loading recent edits…</p>
@@ -434,7 +473,7 @@ export function Welcome({ open, openSample, show }: WelcomeProps) {
             )
           ) : (
             <>
-              <ul className="recent-list" aria-label="Recent edits">
+              <ul className="recent-list" aria-label="Recent edits" ref={rail} onScroll={measureRail}>
                 {entries.map(entry => {
                   const preview = thumbs[entry.id] ?? safePreviewUrl(entry.url)
                   const layerCount = parseLayerGroups(entry.recipe.masks).length
