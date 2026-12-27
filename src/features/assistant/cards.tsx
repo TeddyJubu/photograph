@@ -3,7 +3,7 @@ import { createContext, useContext, useRef, useState } from 'react'
 import { z } from 'zod'
 import { lookById, lookIds } from '../../engine/model/looks'
 import { Button } from '../../ui'
-import { limits, type Delta } from './context'
+import { deltaRange, limits, type Delta } from './context'
 
 const kinds = ['PhotoCard', 'CritiqueCard', 'AdjustmentSuggestion', 'PresetCard', 'CullBadge'] as const
 const slider = z.enum(Object.keys(limits) as [keyof Delta, ...(keyof Delta)[]])
@@ -27,30 +27,104 @@ export const cardSchema = z.object({
 
 export type Card = z.infer<typeof cardSchema>
 
+const MAX_INPUT = 32768
+const MAX_CARDS = 6
+
+type Segment =
+  | { type: 'text'; text: string; end: number }
+  | { type: 'json'; text: string; closed: boolean; end: number }
+
+// Scan top-level JSON objects and arrays that start a line, respecting quoted
+// strings and escapes. Accepts single-line JSONL, pretty-printed multi-line
+// objects, JSON arrays and fenced ```json blocks.
+function scanSegments(input: string, streaming: boolean): Segment[] {
+  const text = input.slice(0, MAX_INPUT)
+  const out: Segment[] = []
+  let i = 0
+  let textStart = 0
+  const flushText = (end: number) => {
+    if (end > textStart) out.push({ type: 'text', text: text.slice(textStart, end), end })
+  }
+  while (i < text.length) {
+    const ch = text[i]
+    if ((ch !== '{' && ch !== '[') || text.slice(text.lastIndexOf('\n', i - 1) + 1, i).trim() !== '') {
+      i++
+      continue
+    }
+    const start = i
+    const stack: string[] = [ch === '{' ? '}' : ']']
+    let inStr = false
+    let esc = false
+    i++
+    while (i < text.length && stack.length > 0) {
+      const c = text[i]
+      if (inStr) {
+        if (esc) esc = false
+        else if (c === '\\') esc = true
+        else if (c === '"') inStr = false
+      } else if (c === '"') inStr = true
+      else if (c === '{') stack.push('}')
+      else if (c === '[') stack.push(']')
+      else if (c === stack[stack.length - 1]) stack.pop()
+      i++
+    }
+    const closed = stack.length === 0
+    if (closed || streaming) {
+      flushText(start)
+      out.push({ type: 'json', text: text.slice(start, i), closed, end: i })
+      textStart = i
+    } else {
+      i = start + 1
+    }
+  }
+  flushText(text.length)
+  return out
+}
+
+// Strict: a card that fails the schema is dropped, never repaired.
+function parseJsonValue(slice: string): Card[] {
+  if (slice.length > 16384) return []
+  try {
+    const parsed: unknown = JSON.parse(slice)
+    const cards: Card[] = []
+    for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
+      const result = cardSchema.safeParse(item)
+      if (result.success) cards.push(result.data)
+      if (cards.length === MAX_CARDS) break
+    }
+    return cards
+  } catch { return [] /* Invalid provider output is not an edit. */ }
+}
+
+function cleanProse(raw: string): string {
+  return raw.split('\n').filter(line => !/^```[\w-]*$/.test(line.trim()) && !/^root\s*=/.test(line.trim())).join('\n').trim()
+}
+
 // The renderer receives trusted component names and a numeric index only.
 // Provider prose is React text, never executable OpenUI expressions or URLs.
-export function parseCards(text: string, streaming: boolean) {
-  const lines = text.slice(0, 32768).split('\n')
-  if (streaming) lines.pop()
+export function parseCards(text: string, streaming: boolean): Card[] {
+  const sliced = text.slice(0, MAX_INPUT)
   const cards: Card[] = []
-  for (const line of lines) {
-    if (!line.trim().startsWith('{') || line.length > 4096) continue
-    try {
-      const result = cardSchema.safeParse(JSON.parse(line))
-      if (result.success) cards.push(result.data)
-    } catch { /* Invalid provider output is not an edit. */ }
-    if (cards.length === 6) break
+  for (const seg of scanSegments(sliced, streaming)) {
+    if (seg.type !== 'json' || !seg.closed) continue
+    // Hold the very last block back while streaming until something follows it.
+    if (streaming && seg.end === sliced.length) continue
+    for (const card of parseJsonValue(seg.text)) {
+      cards.push(card)
+      if (cards.length === MAX_CARDS) return cards
+    }
   }
   return cards
 }
 
-// Reads the title and note out of the unfinished last line so the panel can
-// show a suggestion being written. Display text only: never an edit.
+// Reads the title and note out of an unfinished JSON object (single-line,
+// multi-line or fenced) so the panel can show a suggestion being written.
+// Display text only: never an edit.
 export function draftCard(text: string): { title: string; note: string } | undefined {
-  const line = text.slice(0, 32768).split('\n').pop() ?? ''
-  if (!line.trim().startsWith('{') || line.length > 4096) return undefined
+  const last = [...scanSegments(text, true)].reverse().find(seg => seg.type === 'json' && !seg.closed)
+  if (!last || last.text.length > 16384) return undefined
   const field = (key: string) => {
-    const match = line.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`))
+    const match = last.text.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`))
     if (!match) return ''
     return match[1].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '').replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_, c: string) =>
       c[0] === 'u' ? String.fromCharCode(parseInt(c.slice(1), 16)) : c === 'n' || c === 't' ? ' ' : c)
@@ -59,14 +133,21 @@ export function draftCard(text: string): { title: string; note: string } | undef
   return draft.title || draft.note ? draft : undefined
 }
 
-// The streamed reply as plain text: card lines become "Title — note", other
+// The streamed reply as plain text: card blocks become "Title — note", other
 // prose passes through, and half-written JSON is hidden until it has text.
-export function replyText(text: string) {
-  return text.slice(0, 32768).split('\n').map(line => {
-    if (!line.trim().startsWith('{')) return line.trim()
-    const card = draftCard(line)
-    return card ? [card.title, card.note].filter(Boolean).join(' — ') : ''
-  }).filter(Boolean).join('\n')
+export function replyText(text: string): string {
+  const lines: string[] = []
+  for (const seg of scanSegments(text, true)) {
+    if (seg.type === 'text') {
+      const prose = cleanProse(seg.text)
+      if (prose) lines.push(prose)
+      continue
+    }
+    const cards = seg.closed ? parseJsonValue(seg.text) : []
+    const shown = cards.length ? cards : seg.closed ? [] : [draftCard(seg.text)].filter(c => !!c)
+    for (const card of shown) lines.push([card.title, card.note].filter(Boolean).join(' — '))
+  }
+  return lines.join('\n')
 }
 
 const LABELS: Record<keyof Delta, string> = {
@@ -80,8 +161,16 @@ const LABELS: Record<keyof Delta, string> = {
   blacks: 'Blacks',
   vibrance: 'Vibrance',
   saturation: 'Saturation',
+  texture: 'Texture',
   clarity: 'Clarity',
   dehaze: 'Dehaze',
+  sharpen: 'Sharpen',
+  nr: 'Noise reduction',
+  nrColor: 'Color NR',
+  vignette: 'Vignette',
+  grain: 'Grain',
+  lookAmt: 'Look amount',
+  lookMood: 'Look mood',
 }
 
 function readout(key: keyof Delta, value: number) {
@@ -97,12 +186,19 @@ function toolLine(t: NonNullable<Card['tool']>): string {
   return `Crop · ${Math.round(w * 100)}% × ${Math.round(h * 100)}% from ${Math.round(x * 100)}%, ${Math.round(y * 100)}%`
 }
 
+// One line per card for the multi-turn history: title, note and its edits.
+export function summarizeCard(card: Card): string {
+  const ops = Object.entries(card.delta).map(([key, value]) => `${key} ${readout(key as keyof Delta, value)}`)
+  if (card.tool) ops.push(toolLine(card.tool))
+  return [card.title, card.note, ops.length ? `[${ops.join(', ')}]` : ''].filter(Boolean).join(' — ')
+}
+
 const Apply = defineAction({ name: 'ApplyEdit', description: 'Commit one reviewed adjustment.', params: z.object({ delta: patch }) })
-type Controls = { card: Card; preview: (delta?: Delta) => void; apply: (delta: Delta) => void }
+type Controls = { card: Card; applied?: boolean; preview: (delta?: Delta) => void; apply: (delta: Delta) => void }
 const Actions = createContext<Controls | null>(null)
 
 function Suggestion() {
-  const { card, preview } = useContext(Actions)!
+  const { card, applied, preview } = useContext(Actions)!
   const [delta, setDelta] = useState<Delta>(card.delta)
   const hovered = useRef(false)
   const trigger = useTriggerAction()
@@ -119,12 +215,15 @@ function Suggestion() {
   }} onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) preview()
     }}>
-    <strong>{card.title}</strong>
+    <div className="suggestion-head">
+      <strong>{card.title}</strong>
+      {applied && <span className="suggestion-badge suggestion-badge-applied">Applied</span>}
+    </div>
     <p>{card.note}</p>
     {card.tool && <p>{toolLine(card.tool)}</p>}
     {keys.map(key => <label key={key} className="suggestion-range">
       {LABELS[key]} <span>{readout(key, delta[key] ?? 0)}</span>
-      <input type="range" min={limits[key][0]} max={limits[key][1]} step={key === 'exposure' ? 0.05 : 1}
+      <input type="range" min={Math.max(-100, deltaRange(limits[key])[0])} max={Math.min(100, limits[key][1])} step={key === 'exposure' ? 0.05 : 1}
         value={delta[key]} onChange={event => {
           const next = { ...delta, [key]: event.target.valueAsNumber }
           setDelta(next)
@@ -135,7 +234,7 @@ function Suggestion() {
       <Button size="sm" onClick={() => preview(delta)}>Preview</Button>
       <Button size="sm" variant="primary" onClick={() => void trigger('Apply', undefined, {
         steps: [{ type: 'custom_action', name: Apply.name, params: { delta } }],
-      })}>Apply</Button>
+      })}>{applied ? 'Apply again' : 'Apply'}</Button>
     </div>}
   </article>
 }

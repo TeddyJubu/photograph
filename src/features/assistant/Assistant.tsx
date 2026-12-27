@@ -8,8 +8,8 @@ import type { OpenPhoto } from '../../engine/open'
 import type { ProProps } from '../editor/contract'
 import { Button, Chip, IconButton } from '../../ui'
 import { stageLabel, type AgentActivity } from './activity'
-import { PhotoSuggestion, type Card } from './cards'
-import { applicableDelta, editRecipe, limits, suggestion, withSelection, type Delta } from './context'
+import { PhotoSuggestion, summarizeCard, type Card } from './cards'
+import { applicableDelta, editRecipe, limits, SNAPSHOT_MAX_EDGE, suggestion, withSelection, type Delta } from './context'
 import { guidedEdit } from './guided'
 import { SuggestedLooks, type LocalPick } from './SuggestedLooks'
 import { Suggestion, Suggestions } from './elements/Suggestion'
@@ -23,7 +23,11 @@ import './elements/elements.css'
 const PROMPTS = ['Why does this look flat?', 'Make the subject pop', 'Fix harsh sky', 'Give me 3 vibes', 'Write alt text', 'Check expression']
 const PROVIDER_KEY = 'photograph.assistant.provider'
 const MODEL_KEY = 'photograph.assistant.model'
+const MAX_HISTORY_MESSAGES = 12
+const MAX_HISTORY_CHARS = 20_000
 const since = (started: number) => Math.round((Date.now() - started) / 1000)
+
+export type HistoryMessage = { role: 'user' | 'assistant'; content: string }
 
 function storedChoice(): { provider: Provider; model: string } {
   try {
@@ -34,12 +38,14 @@ function storedChoice(): { provider: Provider; model: string } {
 }
 
 /** One exchange in the chat: what was asked, and the reply with its cards. */
-type Turn = {
+export type Turn = {
   id: number
   prompt: string
   provider: string
   run?: Run
   cards: Card[]
+  /** Indexes of cards the user applied, so follow-ups know what changed. */
+  applied?: number[]
   note?: string
   /** The area the request targeted. Cleared, with the cards' edits, once the recipe moves on. */
   selection?: Mask
@@ -47,6 +53,31 @@ type Turn = {
   areas?: (Mask | undefined)[]
   /** Bumped when the cards are rebuilt so their slider state resets. */
   rev: number
+}
+
+// Bounded prior-turn history so follow-ups know what was asked, suggested and
+// applied without overflowing the backend's limits (16 messages, 48 KiB).
+export function buildHistory(turns: readonly Turn[]): HistoryMessage[] {
+  const pairs: [HistoryMessage, HistoryMessage][] = []
+  for (const turn of turns) {
+    if (turn.run && turn.run.outcome !== 'done') continue
+    const reply = turn.cards.map((card, i) => `${summarizeCard(card)}${turn.applied?.includes(i) ? ' [applied]' : ''}`)
+    if (!reply.length) continue
+    const asked = turn.selection ? `${turn.prompt}\n[Targeted: selected area]` : turn.prompt
+    pairs.push([
+      { role: 'user', content: asked.slice(0, 2000) },
+      { role: 'assistant', content: reply.join('\n').slice(0, 4000) },
+    ])
+  }
+  const kept: HistoryMessage[] = []
+  let chars = 0
+  for (const [user, assistant] of pairs.reverse()) {
+    const cost = user.content.length + assistant.content.length
+    if (kept.length + 2 > MAX_HISTORY_MESSAGES || chars + cost > MAX_HISTORY_CHARS) break
+    kept.unshift(user, assistant)
+    chars += cost
+  }
+  return kept
 }
 
 type Props = {
@@ -207,6 +238,8 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
         setNotice('No clear edge found. Try a point closer to the center.')
         return
       }
+      // A stable id keeps the selection distinct from masks already in the recipe.
+      if (mask.id == null) mask.id = Math.max(0, ...recipe.masks.map(m => m.id ?? 0)) + 1
       setSelection(mask)
       setTarget({ u: point.u, v: point.v })
       setNotice('')
@@ -288,6 +321,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     const token = active.current = Symbol()
     const started = Date.now()
     const area = selection, spot = target
+    const history = buildHistory(turns)
     const id = addTurn({
       prompt: text0, provider: scope.name, selection: area, cards: [],
       run: { started, stage: 'capture', detail: 'Capturing the photo', steps: ['Capturing the photo'] },
@@ -313,7 +347,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
     preview()
     try {
       const result = await guidedEdit({
-        image, recipe, area, spot, request: text0,
+        image, recipe, area, spot, request: text0, history,
         active: () => active.current === token,
         progress: p => update({}, p),
         ask: async args => {
@@ -439,6 +473,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
             {turn.cards.map((card, i) => {
               const area = turn.areas?.[i] ?? turn.selection
               return <PhotoSuggestion key={`${turn.rev}:${i}:${card.title}`} card={card}
+                applied={turn.applied?.includes(i)}
                 streaming={!!turn.run && !turn.run.outcome}
                 preview={delta => {
                   if (area && delta && !Object.keys(applicableDelta(delta, area)).length && !card.tool) {
@@ -459,6 +494,8 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
                   stop()
                   setLast(next)
                   setNotice('')
+                  setTurns(list => list.map(t => t.id !== turn.id || t.applied?.includes(i) ? t
+                    : { ...t, applied: [...(t.applied ?? []), i] }))
                   apply(next, `AI: ${card.title}`)
                 }} />
             })}
@@ -512,7 +549,7 @@ export function Assistant({ image, recipe, point, aiming, aim, preview, apply, u
               : <IconButton type="submit" variant="primary" className="chat-send" aria-label={`Send to ${scope.name}`}
                 title={`Send to ${scope.name} (Enter)`} disabled={!canSend}><ArrowUp /></IconButton>}
           </div>
-          {desktop && <p className="chat-disclosure">For edits, {scope.name} checks 768 px previews against your request. Up to 4 calls per edit, 6 for alternatives. Charges may apply.</p>}
+          {desktop && <p className="chat-disclosure">For edits, {scope.name} checks {SNAPSHOT_MAX_EDGE} px previews against your request. Up to 4 calls per edit, 6 for alternatives. Charges may apply.</p>}
         </div>
       </form>
     </>}

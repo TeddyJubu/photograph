@@ -2,7 +2,11 @@ import { lookById } from '../../engine/model/looks'
 import { rangeOf, type MaskAdj, type MaskType, type Recipe, type Sliders } from '../../engine/model/recipe'
 import { limits, type Delta } from '../assistant/context'
 
-export type BaseTokenKind = keyof Delta
+// ponytail: the sliders the lamp animates, pinned so new assistant sliders
+// (texture, sharpen, lookAmt…) don't emit tokens without visuals.
+export const BASE_KEYS = ['exposure', 'contrast', 'temp', 'tint', 'highlights', 'shadows', 'whites', 'blacks',
+  'vibrance', 'saturation', 'clarity', 'dehaze'] as const satisfies readonly (keyof Delta)[]
+export type BaseTokenKind = typeof BASE_KEYS[number]
 
 export type TokenKind =
   | BaseTokenKind
@@ -78,8 +82,6 @@ export function family(kind: TokenKind) {
     default: return kind
   }
 }
-
-const BASE_KEYS = Object.keys(limits) as BaseTokenKind[]
 
 const MASK_ADJ_MAP: readonly { key: keyof MaskAdj; kind: TokenKind; span: number }[] = [
   { key: 'exposure', kind: 'exposure', span: 5 },
