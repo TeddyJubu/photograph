@@ -24,6 +24,9 @@ const KEYRING_SERVICE: &str = "com.photograph.app";
 const MAX_MODEL_BYTES: usize = 200;
 const MAX_PROMPT_BYTES: usize = 64 * 1024;
 const MAX_SYSTEM_BYTES: usize = 32 * 1024;
+const MAX_HISTORY_MESSAGES: usize = 16;
+const MAX_HISTORY_MESSAGE_BYTES: usize = 8 * 1024;
+const MAX_HISTORY_TOTAL_BYTES: usize = 48 * 1024;
 const MAX_JPEG_BASE64_BYTES: usize = 4 * 1024 * 1024;
 const MAX_KEY_BYTES: usize = 4096;
 
@@ -43,6 +46,7 @@ const ERR_MODEL: &str = "That model name is not valid.";
 const ERR_PROMPT: &str = "Enter a request for the AI.";
 const ERR_PROMPT_TOO_LONG: &str = "The request is too long.";
 const ERR_SYSTEM_TOO_LONG: &str = "The system instructions are too long.";
+const ERR_HISTORY_INVALID: &str = "Conversation history is invalid.";
 const ERR_PREVIEW: &str = "The photo preview is not a valid JPEG.";
 const ERR_NO_KEY: &str = "No API key is saved for this provider.";
 const ERR_KEY_READ: &str = "The saved API key could not be read.";
@@ -207,8 +211,70 @@ fn validate_system(system: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn parse_history(raw: Option<Vec<Value>>) -> Result<Vec<(String, String)>, String> {
+    let Some(items) = raw else {
+        return Ok(Vec::new());
+    };
+    if items.len() > MAX_HISTORY_MESSAGES {
+        return Err(ERR_HISTORY_INVALID.to_owned());
+    }
+    let mut out = Vec::with_capacity(items.len());
+    let mut total = 0usize;
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            return Err(ERR_HISTORY_INVALID.to_owned());
+        };
+        let Some(role) = obj.get("role").and_then(Value::as_str) else {
+            return Err(ERR_HISTORY_INVALID.to_owned());
+        };
+        if role != "user" && role != "assistant" {
+            return Err(ERR_HISTORY_INVALID.to_owned());
+        }
+        let Some(content) = obj.get("content").and_then(Value::as_str) else {
+            return Err(ERR_HISTORY_INVALID.to_owned());
+        };
+        let trimmed = content.trim();
+        if trimmed.is_empty() || trimmed.len() > MAX_HISTORY_MESSAGE_BYTES {
+            return Err(ERR_HISTORY_INVALID.to_owned());
+        }
+        total = total.saturating_add(trimmed.len());
+        if total > MAX_HISTORY_TOTAL_BYTES {
+            return Err(ERR_HISTORY_INVALID.to_owned());
+        }
+        out.push((role.to_owned(), trimmed.to_owned()));
+    }
+    Ok(out)
+}
+
+/// Ensures conversation history starts with a user turn and merges consecutive
+/// same-role messages so providers with strict role alternation accept it.
+fn normalize_history(history: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::with_capacity(history.len());
+    for (role, content) in history {
+        if role != "user" && role != "assistant" {
+            continue;
+        }
+        let trimmed = content.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if out.is_empty() && role == "assistant" {
+            continue;
+        }
+        if let Some(last) = out.last_mut() {
+            if last.0 == *role {
+                last.1.push_str("\n\n");
+                last.1.push_str(trimmed);
+                continue;
+            }
+        }
+        out.push((role.clone(), trimmed.to_owned()));
+    }
+    out
+}
+
 /// Accepts either no preview or a bare base64 JPEG preview (no data URL).
-/// The frontend is responsible for downscaling the preview to 768px.
+/// The frontend is responsible for downscaling the preview to 1280px.
 fn validate_jpeg(jpeg: &str) -> Result<(), String> {
     if jpeg.is_empty() {
         return Ok(());
@@ -274,16 +340,22 @@ fn build_payload(
     prompt: &str,
     system: &str,
     jpeg: &str,
+    history: &[(String, String)],
 ) -> Result<Value, String> {
     let has_image = !jpeg.is_empty();
+    let turns = normalize_history(history);
     match provider {
         Provider::Ollama | Provider::Studio | Provider::Mlx | Provider::Openai | Provider::Meta => {
             let user_content = if has_image {
+                let mut image_url = json!({"url": format!("data:image/jpeg;base64,{jpeg}")});
+                if provider == Provider::Openai {
+                    image_url["detail"] = Value::String("high".to_owned());
+                }
                 json!([
                     {"type": "text", "text": prompt},
                     {
                         "type": "image_url",
-                        "image_url": {"url": format!("data:image/jpeg;base64,{jpeg}")}
+                        "image_url": image_url
                     }
                 ])
             } else {
@@ -292,6 +364,9 @@ fn build_payload(
             let mut messages = Vec::new();
             if !system.is_empty() {
                 messages.push(json!({"role": "system", "content": system}));
+            }
+            for (role, content) in &turns {
+                messages.push(json!({"role": role, "content": content}));
             }
             messages.push(json!({"role": "user", "content": user_content}));
             let mut body = json!({
@@ -305,6 +380,17 @@ fn build_payload(
             Ok(body)
         }
         Provider::Anthropic => {
+            let mut prior = turns;
+            let current_prompt = if prior.last().is_some_and(|(role, _)| role == "user") {
+                let (_, trailing) = prior.pop().unwrap();
+                format!("{trailing}\n\n{prompt}")
+            } else {
+                prompt.to_owned()
+            };
+            let mut messages = Vec::with_capacity(prior.len() + 1);
+            for (role, text) in prior {
+                messages.push(json!({"role": role, "content": [{"type": "text", "text": text}]}));
+            }
             let mut content = Vec::new();
             if has_image {
                 content.push(json!({
@@ -316,12 +402,13 @@ fn build_payload(
                     }
                 }));
             }
-            content.push(json!({"type": "text", "text": prompt}));
+            content.push(json!({"type": "text", "text": current_prompt}));
+            messages.push(json!({"role": "user", "content": content}));
             let mut body = json!({
                 "model": model,
                 "max_tokens": 2048,
                 "stream": true,
-                "messages": [{"role": "user", "content": content}]
+                "messages": messages
             });
             if !system.is_empty() {
                 body["system"] = Value::String(system.to_owned());
@@ -329,14 +416,27 @@ fn build_payload(
             Ok(body)
         }
         Provider::Google => {
-            let mut parts = vec![json!({"text": prompt})];
+            let mut prior = turns;
+            let current_prompt = if prior.last().is_some_and(|(role, _)| role == "user") {
+                let (_, trailing) = prior.pop().unwrap();
+                format!("{trailing}\n\n{prompt}")
+            } else {
+                prompt.to_owned()
+            };
+            let mut contents = Vec::with_capacity(prior.len() + 1);
+            for (role, text) in prior {
+                let gemini_role = if role == "assistant" { "model" } else { "user" };
+                contents.push(json!({"role": gemini_role, "parts": [{"text": text}]}));
+            }
+            let mut parts = vec![json!({"text": current_prompt})];
             if has_image {
                 parts.push(json!({
                     "inlineData": {"mimeType": "image/jpeg", "data": jpeg}
                 }));
             }
+            contents.push(json!({"role": "user", "parts": parts}));
             let mut body = json!({
-                "contents": [{"role": "user", "parts": parts}],
+                "contents": contents,
                 "generationConfig": {"maxOutputTokens": 2048}
             });
             if !system.is_empty() {
@@ -677,6 +777,7 @@ pub async fn assist(
     prompt: String,
     system: String,
     jpeg: String,
+    history: Option<Vec<Value>>,
     stream: tauri::ipc::Channel<String>,
     state: tauri::State<'_, AssistantState>,
 ) -> Result<(), String> {
@@ -687,12 +788,24 @@ pub async fn assist(
     validate_prompt(&prompt)?;
     validate_system(&system)?;
     validate_jpeg(&jpeg)?;
+    let history = parse_history(history)?;
     if let Some(cli) = provider.cli() {
         let emit = |text: String| stream.send(text).map_err(|_| ());
-        return cli::run(cli, &model, &prompt, &system, &jpeg, emit, &mut cancel, generation).await;
+        return cli::run(
+            cli,
+            &model,
+            &prompt,
+            &system,
+            &jpeg,
+            &history,
+            emit,
+            &mut cancel,
+            generation,
+        )
+        .await;
     }
     let url = endpoint(provider, &model)?;
-    let payload = build_payload(provider, &model, &prompt, &system, &jpeg)?;
+    let payload = build_payload(provider, &model, &prompt, &system, &jpeg, &history)?;
     let api_key = if provider.is_local() {
         None
     } else {
@@ -956,6 +1069,7 @@ mod tests {
             "Warm it",
             "Be brief",
             "/9j/4A==",
+            &[],
         )
         .unwrap();
         assert_eq!(openai["model"], "gpt-4o-mini");
@@ -967,8 +1081,12 @@ mod tests {
             openai["messages"][1]["content"][1]["image_url"]["url"],
             "data:image/jpeg;base64,/9j/4A=="
         );
+        assert_eq!(
+            openai["messages"][1]["content"][1]["image_url"]["detail"],
+            "high"
+        );
 
-        let local = build_payload(Provider::Ollama, "llama3.2:3b", "Hi", "", "").unwrap();
+        let local = build_payload(Provider::Ollama, "llama3.2:3b", "Hi", "", "", &[]).unwrap();
         assert_eq!(local["messages"].as_array().unwrap().len(), 1);
         assert_eq!(local["messages"][0]["role"], "user");
         assert!(local["messages"][0]["content"].is_string());
@@ -979,6 +1097,7 @@ mod tests {
             "Warm it",
             "Be brief",
             "/9j/4A==",
+            &[],
         )
         .unwrap();
         assert_eq!(meta["model"], "muse-ember-1.1");
@@ -991,6 +1110,7 @@ mod tests {
             meta["messages"][1]["content"][1]["image_url"]["url"],
             "data:image/jpeg;base64,/9j/4A=="
         );
+        assert!(meta["messages"][1]["content"][1]["image_url"].get("detail").is_none());
 
         let anthropic = build_payload(
             Provider::Anthropic,
@@ -998,6 +1118,7 @@ mod tests {
             "Warm it",
             "Be brief",
             "/9j/4A==",
+            &[],
         )
         .unwrap();
         assert_eq!(anthropic["max_tokens"], 2048);
@@ -1020,6 +1141,7 @@ mod tests {
             "Warm it",
             "Be brief",
             "/9j/4A==",
+            &[],
         )
         .unwrap();
         assert_eq!(google["systemInstruction"]["parts"][0]["text"], "Be brief");
@@ -1033,6 +1155,76 @@ mod tests {
             "/9j/4A=="
         );
         assert_eq!(google["generationConfig"]["maxOutputTokens"], 2048);
+    }
+
+    #[test]
+    fn history_validation_and_multiturn_payloads() {
+        assert!(parse_history(None).unwrap().is_empty());
+        assert!(parse_history(Some(vec![json!({"role": "system", "content": "nope"})])).is_err());
+        assert!(parse_history(Some(vec![json!({"role": "user", "content": "   "})])).is_err());
+        let too_many = vec![json!({"role": "user", "content": "hi"}); MAX_HISTORY_MESSAGES + 1];
+        assert!(parse_history(Some(too_many)).is_err());
+
+        let parsed = parse_history(Some(vec![
+            json!({"role": "assistant", "content": "Ignored leading assistant"}),
+            json!({"role": "user", "content": "Why is it flat?"}),
+            json!({"role": "assistant", "content": "Low midtone contrast."}),
+            json!({"role": "user", "content": "Brighten it slightly."}),
+        ]))
+        .unwrap();
+        assert_eq!(parsed.len(), 4);
+
+        let openai = build_payload(
+            Provider::Openai,
+            "gpt-4o-mini",
+            "Warm it up too.",
+            "Be brief",
+            "/9j/4A==",
+            &parsed,
+        )
+        .unwrap();
+        assert_eq!(openai["messages"].as_array().unwrap().len(), 5);
+        assert_eq!(openai["messages"][0]["role"], "system");
+        assert_eq!(openai["messages"][1]["role"], "user");
+        assert_eq!(openai["messages"][2]["role"], "assistant");
+        assert_eq!(openai["messages"][3]["role"], "user");
+        assert_eq!(openai["messages"][4]["role"], "user");
+
+        let anthropic = build_payload(
+            Provider::Anthropic,
+            "claude-sonnet",
+            "Warm it up too.",
+            "Be brief",
+            "/9j/4A==",
+            &parsed,
+        )
+        .unwrap();
+        assert_eq!(anthropic["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(anthropic["messages"][0]["role"], "user");
+        assert_eq!(anthropic["messages"][1]["role"], "assistant");
+        assert_eq!(anthropic["messages"][2]["role"], "user");
+        assert_eq!(
+            anthropic["messages"][2]["content"][1]["text"],
+            "Brighten it slightly.\n\nWarm it up too."
+        );
+
+        let google = build_payload(
+            Provider::Google,
+            "gemini-2.5-flash",
+            "Warm it up too.",
+            "Be brief",
+            "/9j/4A==",
+            &parsed,
+        )
+        .unwrap();
+        assert_eq!(google["contents"].as_array().unwrap().len(), 3);
+        assert_eq!(google["contents"][0]["role"], "user");
+        assert_eq!(google["contents"][1]["role"], "model");
+        assert_eq!(google["contents"][2]["role"], "user");
+        assert_eq!(
+            google["contents"][2]["parts"][0]["text"],
+            "Brighten it slightly.\n\nWarm it up too."
+        );
     }
 
     #[test]

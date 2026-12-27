@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { newMask, newRecipe, type Recipe } from '../../../engine/model/recipe'
 import { limits, type Delta } from '../../assistant/context'
 import {
+  BASE_KEYS,
   LEAD_PRIORITY,
   describeChange,
   durationForToken,
@@ -11,8 +12,6 @@ import {
   type EditToken,
   type TokenKind,
 } from '../tokens'
-
-const BASE_KEYS = Object.keys(limits) as BaseTokenKind[]
 
 function clone(r: Recipe): Recipe {
   return structuredClone(r)

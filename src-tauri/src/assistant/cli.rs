@@ -276,8 +276,31 @@ fn build_args(cli: Cli, model: &str, system: &str, image: Option<&Path>) -> Vec<
     args
 }
 
+fn format_history(history: &[(String, String)]) -> String {
+    if history.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("Conversation so far:\n");
+    for (role, content) in history {
+        let label = if role == "assistant" { "Assistant" } else { "User" };
+        out.push_str(label);
+        out.push_str(": ");
+        out.push_str(content.trim());
+        out.push('\n');
+    }
+    out.push_str("\nCurrent request:\n");
+    out
+}
+
 /// What is written to the CLI's stdin.
-fn build_stdin(cli: Cli, prompt: &str, system: &str, jpeg: &str) -> String {
+fn build_stdin(
+    cli: Cli,
+    prompt: &str,
+    system: &str,
+    jpeg: &str,
+    history: &[(String, String)],
+) -> String {
+    let full_prompt = format!("{}{prompt}", format_history(history));
     match cli {
         Cli::Claude => {
             let mut content = Vec::new();
@@ -287,7 +310,7 @@ fn build_stdin(cli: Cli, prompt: &str, system: &str, jpeg: &str) -> String {
                     "source": {"type": "base64", "media_type": "image/jpeg", "data": jpeg}
                 }));
             }
-            content.push(json!({"type": "text", "text": prompt}));
+            content.push(json!({"type": "text", "text": full_prompt}));
             let message = json!({
                 "type": "user",
                 "message": {"role": "user", "content": content}
@@ -295,8 +318,8 @@ fn build_stdin(cli: Cli, prompt: &str, system: &str, jpeg: &str) -> String {
             format!("{message}\n")
         }
         // Codex has no system-prompt flag, so the instructions lead the prompt.
-        Cli::Codex if system.is_empty() => prompt.to_owned(),
-        Cli::Codex => format!("{system}\n\n---\n\n{prompt}"),
+        Cli::Codex if system.is_empty() => full_prompt,
+        Cli::Codex => format!("{system}\n\n---\n\n{full_prompt}"),
     }
 }
 
@@ -465,6 +488,7 @@ pub async fn run(
     prompt: &str,
     system: &str,
     jpeg: &str,
+    history: &[(String, String)],
     mut emit: impl FnMut(String) -> Result<(), ()>,
     cancel: &mut watch::Receiver<u64>,
     generation: u64,
@@ -493,7 +517,7 @@ pub async fn run(
         .map_err(|_| ERR_CLI_START.to_owned())?;
 
     // Write stdin concurrently so a large preview cannot deadlock on a full pipe.
-    let input = build_stdin(cli, prompt, system, jpeg);
+    let input = build_stdin(cli, prompt, system, jpeg, history);
     let mut stdin = child.stdin.take().ok_or_else(|| ERR_CLI_START.to_owned())?;
     let writer = tokio::spawn(async move {
         let _ = stdin.write_all(input.as_bytes()).await;
@@ -619,15 +643,38 @@ mod tests {
 
     #[test]
     fn stdin_payloads() {
-        let claude: Value = serde_json::from_str(build_stdin(Cli::Claude, "Warm it", "sys", "/9j/4A==").trim()).unwrap();
+        let claude: Value = serde_json::from_str(
+            build_stdin(Cli::Claude, "Warm it", "sys", "/9j/4A==", &[]).trim(),
+        )
+        .unwrap();
         assert_eq!(claude["type"], "user");
         assert_eq!(claude["message"]["content"][0]["source"]["data"], "/9j/4A==");
         assert_eq!(claude["message"]["content"][1]["text"], "Warm it");
-        let text_only: Value = serde_json::from_str(build_stdin(Cli::Claude, "Hi", "", "").trim()).unwrap();
+        let text_only: Value =
+            serde_json::from_str(build_stdin(Cli::Claude, "Hi", "", "", &[]).trim()).unwrap();
         assert_eq!(text_only["message"]["content"].as_array().unwrap().len(), 1);
-        assert_eq!(build_stdin(Cli::Codex, "Warm it", "", ""), "Warm it");
-        let codex = build_stdin(Cli::Codex, "Warm it", "Be brief", "");
+        assert_eq!(build_stdin(Cli::Codex, "Warm it", "", "", &[]), "Warm it");
+        let codex = build_stdin(Cli::Codex, "Warm it", "Be brief", "", &[]);
         assert!(codex.starts_with("Be brief") && codex.ends_with("Warm it"));
+
+        let history = vec![
+            ("user".to_owned(), "Why is it flat?".to_owned()),
+            ("assistant".to_owned(), "Low contrast in midtones.".to_owned()),
+        ];
+        let claude_hist: Value = serde_json::from_str(
+            build_stdin(Cli::Claude, "Open shadows", "sys", "/9j/4A==", &history).trim(),
+        )
+        .unwrap();
+        let claude_text = claude_hist["message"]["content"][1]["text"].as_str().unwrap();
+        assert!(claude_text.contains("User: Why is it flat?"));
+        assert!(claude_text.contains("Assistant: Low contrast in midtones."));
+        assert!(claude_text.ends_with("Open shadows"));
+
+        let codex_hist = build_stdin(Cli::Codex, "Open shadows", "Be brief", "", &history);
+        assert!(codex_hist.starts_with("Be brief"));
+        assert!(codex_hist.contains("Conversation so far:"));
+        assert!(codex_hist.contains("Assistant: Low contrast in midtones."));
+        assert!(codex_hist.ends_with("Open shadows"));
     }
 
     #[test]

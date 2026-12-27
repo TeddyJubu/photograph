@@ -276,11 +276,19 @@ glossary, pipeline order and key map).
 - **10-mask slot budget.** `MAX_MASKS = 10` counts every mask **and** every
   boolean component (`add`/`sub`/`int`). The 11th is dropped. Plan slots
   before adding masks; reuse or combine.
-- **`MaskAdj` has 16 fields only:** `exposure`, `contrast`, `highlights`,
+- **`MaskAdj` has 16 fields only:** `exposure` (`[-4, 4]`, narrower than global `[-5, 5]`), `contrast`, `highlights`,
   `shadows`, `whites`, `blacks`, `temp`, `tint`, `hue`, `saturation`,
-  `texture`, `clarity`, `dehaze`, `sharpen`, `noise`, `blur` — **no local
+  `texture`, `clarity`, `dehaze`, `sharpen`, `noise` (`[0, 100]`), `blur` (`[0, 100]`) — **no local
   vibrance, curve, HSL, grade, or look**. Use `saturation`/`hue` locally, or a
   `type: "layer"` adjustment layer for local tone with boolean components.
+- **In-app assistant contract:** Sends an EXIF-free preview (up to `1280 px`),
+  privacy-safe telemetry (percentiles, clipping, WB clues, scene flags, detector
+  coverages, active built-in look, geometry, mask counts/types only — never EXIF,
+  paths, mask names, or text content), and bounded multi-turn history to the
+  classify and propose calls. Cards carry global slider deltas plus at most one
+  `tool`: a `mask` (`sky`, `subject`, `background`, `skin`), a built-in `look`,
+  or a relative `crop`. Edits are reviewed against a before/after preview before
+  they are shown.
 - **48-spot cap.** `MAX_SPOTS = 48` heal/clone spots, applied in source space
   before noise reduction. No generative removal.
 - **Looks are additive, not presets.** `lookAmt` scales the Look's `adj`,

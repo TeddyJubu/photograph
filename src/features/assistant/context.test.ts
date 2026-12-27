@@ -1,8 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Source } from '../../engine/gl/engine'
-import { MAX_MASKS, newMask, newRecipe, type Recipe } from '../../engine/model/recipe'
+import { MAX_MASKS, newMask, newRecipe, rangeOf, type Recipe, type Sliders } from '../../engine/model/recipe'
 import type { OpenPhoto } from '../../engine/open'
-import { applicableDelta, describePoint, limits, suggestion, snapshot, withSelection, type Delta } from './context'
+import {
+  applicableDelta,
+  describePoint,
+  limits,
+  maskLimits,
+  SNAPSHOT_MAX_EDGE,
+  suggestion,
+  snapshot,
+  summarizeSelection,
+  withSelection,
+  type Delta,
+} from './context'
 
 const mock = vi.hoisted(() => {
   const state: {
@@ -152,30 +163,24 @@ afterEach(() => {
 })
 
 describe('limits', () => {
-  it('exposes the legacy ranges as frozen readonly tuples', () => {
+  it('exposes exact global and mask engine ranges as frozen readonly tuples', () => {
     expect(Object.keys(limits)).toEqual([
       'exposure', 'contrast', 'temp', 'tint', 'highlights', 'shadows',
-      'whites', 'blacks', 'vibrance', 'saturation', 'clarity', 'dehaze',
+      'whites', 'blacks', 'vibrance', 'saturation',
+      'texture', 'clarity', 'dehaze', 'sharpen', 'nr', 'nrColor',
+      'vignette', 'grain', 'lookAmt', 'lookMood',
     ])
-    expect(limits).toEqual({
-      exposure: [-5, 5],
-      contrast: [-100, 100],
-      temp: [-100, 100],
-      tint: [-100, 100],
-      highlights: [-100, 100],
-      shadows: [-100, 100],
-      whites: [-100, 100],
-      blacks: [-100, 100],
-      vibrance: [-100, 100],
-      saturation: [-100, 100],
-      clarity: [-100, 100],
-      dehaze: [-100, 100],
-    })
     expect(Object.isFrozen(limits)).toBe(true)
     for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
       expect(Object.isFrozen(limits[key])).toBe(true)
-      expect(limits[key]).toHaveLength(2)
+      expect(limits[key]).toEqual(rangeOf(key as keyof Sliders))
     }
+    expect(limits.exposure).toEqual([-5, 5])
+    expect(limits.sharpen).toEqual([0, 150])
+    expect(maskLimits.exposure).toEqual([-4, 4])
+    expect(maskLimits.noise).toEqual([0, 100])
+    expect(maskLimits.blur).toEqual([0, 100])
+    expect(Object.isFrozen(maskLimits)).toBe(true)
   })
 })
 
@@ -358,7 +363,7 @@ describe('suggestion', () => {
     expect(other.adj.exposure).toBe(-1)
 
     const clamped = suggestion(base, { exposure: 10 }, selected)
-    expect(clamped.masks[0].adj.exposure).toBe(5)
+    expect(clamped.masks[0].adj.exposure).toBe(4)
     expect(selected.adj.exposure).toBe(0.5)
   })
 
@@ -403,7 +408,7 @@ describe('suggestion', () => {
 })
 
 describe('snapshot', () => {
-  it('renders a max-768 GL JPEG in a private session and leaves the viewer session untouched', async () => {
+  it('renders a max-1280 GL JPEG in a private session and leaves the viewer session untouched', async () => {
     const canvas = installCanvas(() => minimalJpegUrl)
     const { image, viewerSession } = fakeImage(2000, 1000)
     const recipe = { ...newRecipe(), exposure: 0.5, contrast: 20 }
@@ -411,24 +416,25 @@ describe('snapshot', () => {
 
     const result = await snapshot(image, recipe)
 
+    expect(SNAPSHOT_MAX_EDGE).toBe(1280)
     expect(mock.state.sessions).toHaveLength(1)
     expect(mock.state.sessions[0]).not.toBe(viewerSession)
     expect((mock.state.sessions[0] as { source: Source }).source).toBe(image.source)
     expect(mock.state.renders).toHaveLength(1)
-    expect(mock.state.renders[0].w).toBe(768)
-    expect(mock.state.renders[0].h).toBe(384)
-    expect(mock.state.renders[0].options).toEqual({ scale: 0.384, sel: -1, seed: 0 })
+    expect(mock.state.renders[0].w).toBe(1280)
+    expect(mock.state.renders[0].h).toBe(640)
+    expect(mock.state.renders[0].options).toEqual({ scale: 0.64, sel: -1, seed: 0 })
     expect(mock.state.renders[0].recipe.exposure).toBe(0.5)
     expect(mock.state.renders[0].recipe.contrast).toBe(20)
     expect(mock.state.renders[0].recipe.masks).toHaveLength(1)
 
     expect(canvas.calls).toHaveLength(1)
-    expect(canvas.calls[0]).toMatchObject({ width: 768, height: 384, type: 'image/jpeg', quality: 0.86 })
+    expect(canvas.calls[0]).toMatchObject({ width: 1280, height: 640, type: 'image/jpeg', quality: 0.88 })
     const put = canvas.calls[0].context?.putImageData
     expect(put).toHaveBeenCalledTimes(1)
     const drawn = put?.mock.calls[0][0] as FakeImageData
-    expect(drawn.width).toBe(768)
-    expect(drawn.height).toBe(384)
+    expect(drawn.width).toBe(1280)
+    expect(drawn.height).toBe(640)
     expect(drawn.data[0]).toBe(11)
     expect(drawn.data[3]).toBe(255)
     expect(drawn.data[7]).toBe(255)
@@ -442,9 +448,15 @@ describe('snapshot', () => {
     expect(viewerSession.dispose).not.toHaveBeenCalled()
     expect(viewerSession.recipe).toEqual({ exposure: 0.25 })
     expect(image.close).not.toHaveBeenCalled()
+
+    const parsed = JSON.parse(result.context) as { image?: { size: number[]; tone: Record<string, number>; clip: Record<string, number>; scene: Record<string, boolean> } }
+    expect(parsed.image?.size).toEqual([2000, 1000])
+    expect(parsed.image?.tone.p50).toBeTypeOf('number')
+    expect(parsed.image?.clip.lo).toBeGreaterThan(0.9)
+    expect(parsed.image?.scene).toMatchObject({ night: true })
   })
 
-  it('returns bounded context JSON with only slider diffs and mask counts', async () => {
+  it('returns privacy-safe context with telemetry, built-in looks, and zero PII/EXIF/mask names', async () => {
     installCanvas(() => minimalJpegUrl)
     const { image } = fakeImage(1200, 800, {
       label: '/Users/teddy/private/secret-filename.raw',
@@ -455,6 +467,8 @@ describe('snapshot', () => {
       exposure: 0.5,
       temp: -20,
       whites: 500,
+      sharpen: 35,
+      vignette: -12,
       look: 'my-secret-look',
       text: [{ t: 'SECRET TEXT', font: 'sans', size: 10, x: 0.5, y: 0.5, color: '#fff', align: 'center' }],
       frame: { style: 'white', size: 5, color: '#fff', aspect: 'fit', date: true, dateText: 'PRIVATE DATE' },
@@ -467,18 +481,20 @@ describe('snapshot', () => {
     const result = await snapshot(image, recipe)
     const parsed = JSON.parse(result.context) as Record<string, unknown>
 
-    expect(Object.keys(parsed).sort()).toEqual(['masks', 'sliders'])
-    expect(parsed).toEqual({
-      sliders: { exposure: 0.5, temp: -20, whites: 100 },
-      masks: { total: 2, enabled: 1 },
-    })
-    expect(result.context.length).toBeLessThan(500)
+    expect(Object.keys(parsed).sort()).toEqual(['image', 'masks', 'sliders'])
+    expect(parsed.sliders).toEqual({ exposure: 0.5, temp: -20, whites: 100, sharpen: 35, vignette: -12 })
+    expect(parsed.masks).toEqual({ total: 2, enabled: 1, types: ['sky'] })
+    expect(result.context.length).toBeLessThan(800)
     for (const secret of [
       'secret', 'SECRET', 'private', 'PRIVATE', 'teddy', 'Secret Mask Name',
       'Hidden Mask', 'my-secret-look', 'SECRETCAM', 'SECRETLENS', 'SECRET TEXT', 'PRIVATE DATE',
     ]) {
       expect(result.context).not.toContain(secret)
     }
+
+    const withLook = { ...recipe, look: 'pacific', lookAmt: 65, lookMood: -10 }
+    const lookCtx = JSON.parse((await snapshot(image, withLook)).context) as { look?: Record<string, unknown> }
+    expect(lookCtx.look).toEqual({ id: 'pacific', amount: 65, mood: -10 })
   })
 
   it('includes an id-less selected mask in context without highlight or mask bytes', async () => {
@@ -496,9 +512,10 @@ describe('snapshot', () => {
     const result = await snapshot(image, effective)
 
     expect(base.masks).toEqual([])
-    expect(mock.state.renders[0].options).toEqual({ scale: 0.96, sel: -1, seed: 0 })
-    expect(JSON.parse(result.context)).toEqual({ sliders: {}, masks: { total: 1, enabled: 1 } })
-    expect(result.context.length).toBeLessThan(200)
+    expect(mock.state.renders[0].options).toEqual({ scale: 1, sel: -1, seed: 0 })
+    const parsed = JSON.parse(result.context) as Record<string, unknown>
+    expect(parsed.sliders).toEqual({})
+    expect(parsed.masks).toEqual({ total: 1, enabled: 1, types: ['brush'] })
     for (const secret of ['Secret Object', 'raster', 'base', 'selected point']) {
       expect(result.context.toLowerCase()).not.toContain(secret.toLowerCase())
     }
@@ -564,4 +581,40 @@ describe('snapshot', () => {
 
     expect(JSON.stringify(recipe)).toBe(before)
   })
+})
+
+describe('summarizeSelection', () => {
+  it('computes normalized region stats for Point-and-Say masks', () => {
+    const w = 16, h = 16
+    const px = new Uint8Array(w * h * 4)
+    for (let i = 0; i < w * h; i++) {
+      px[i * 4] = 180
+      px[i * 4 + 1] = 175
+      px[i * 4 + 2] = 170
+      px[i * 4 + 3] = 255
+    }
+    const side = 16
+    const raster = new Uint8Array(side * side)
+    for (let y = 4; y < 12; y++) {
+      for (let x = 4; x < 12; x++) {
+        raster[y * side + x] = 255
+        const i = (y * w + x) * 4
+        px[i] = 40
+        px[i + 1] = 30
+        px[i + 2] = 20
+      }
+    }
+    const { image } = fakeImage(w, h)
+    image.grid = { px, w, h }
+    const mask = newMask('brush', { id: 1, raster })
+    const summary = summarizeSelection(image, newRecipe(), mask)
+    expect(summary).toBeDefined()
+    expect(summary!.coveragePct).toBeCloseTo(25, 0)
+    expect(summary!.meanLuma).toBeLessThan(0.2)
+    expect(summary!.cast).toBe('warm')
+    const desc = describePoint({ u: 0.5, v: 0.5 }, summary)
+    expect(desc).toContain('Selected region stats:')
+    expect(desc).toContain('mean luma')
+  })
+
 })

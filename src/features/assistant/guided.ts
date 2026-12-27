@@ -6,13 +6,14 @@ import type { OpenPhoto } from '../../engine/open'
 import { cloneRecipe } from '../../engine/replay'
 import { cardSchema, parseCards, type Card } from './cards'
 import {
-  applicableDelta, comparison, describePoint, editRecipe, limits, snapshot, withSelection, type Delta,
+  applicableDelta, comparison, describePoint, editRecipe, limits, snapshot, summarizeSelection, withSelection, type Delta,
 } from './context'
 import {
   inspectionPrompt, loadGuidance, proposalPrompt, readRoute, reviewPrompt, type Capabilities,
 } from './skill'
 
-type Ask = (args: { system: string; prompt: string; jpeg: string }) => Promise<string>
+type History = { role: 'user' | 'assistant'; content: string }[]
+type Ask = (args: { system: string; prompt: string; jpeg: string; history?: History }) => Promise<string>
 export type Progress = { stage: 'wait' | 'write'; detail: string; guide?: string }
 export type Result = { cards: Card[]; areas: (Mask | undefined)[]; note?: string }
 
@@ -40,8 +41,10 @@ function boundedDelta(delta: Delta): boolean {
 // Keep only deltas a card can honestly claim: bounded sliders, and never a
 // global change standing in for a targeted one.
 function checkedDelta(card: Card, area?: Mask): Delta | undefined {
+  // Bounds are checked on the model's raw numbers: applicableDelta clamps, and
+  // an out-of-range suggestion must be rejected, not silently repaired.
+  if (!boundedDelta(card.delta)) return undefined
   const delta = applicableDelta(card.delta, area)
-  if (!boundedDelta(delta)) return undefined
   if (card.tool?.type === 'mask' && !Object.keys(delta).length) return undefined
   if (area && Object.keys(card.delta).length > 0 && !Object.keys(delta).length && !card.tool) return undefined
   return delta
@@ -66,12 +69,14 @@ function autoMask(image: OpenPhoto, recipe: Recipe, target: 'sky' | 'subject' | 
   }
 }
 
-export async function guidedEdit({ image, recipe, area, spot, request, ask, active, progress }: {
+export async function guidedEdit({ image, recipe, area, spot, request, history, ask, active, progress }: {
   image: OpenPhoto
   recipe: Recipe
   area?: Mask
   spot?: { u: number; v: number }
   request: string
+  /** Earlier turns; only the classify and propose calls see them. */
+  history?: History
   ask: Ask
   active: () => boolean
   progress: (p: Progress) => void
@@ -81,9 +86,9 @@ export async function guidedEdit({ image, recipe, area, spot, request, ask, acti
     if (!active()) throw new DOMException('The request was stopped.', 'AbortError')
   }
   // The provider only ever receives the prompt trio, never app internals.
-  const call = async (system: string, prompt: string, jpeg: string) => {
+  const call = async (system: string, prompt: string, jpeg: string, past?: History) => {
     check()
-    const reply = await ask({ system, prompt, jpeg })
+    const reply = await ask({ system, prompt, jpeg, ...(past?.length ? { history: past } : {}) })
     check()
     return reply
   }
@@ -91,10 +96,10 @@ export async function guidedEdit({ image, recipe, area, spot, request, ask, acti
   check()
   const before = await snapshot(image, withSelection(recipe, area))
   check()
-  const prompt = `${request}\nCurrent adjustments: ${before.context}\nPreview statistics: ${JSON.stringify(before.stats)}${area ? `\nTarget: selected object only. ${describePoint(spot)}` : ''}`
+  const prompt = `${request}\nCurrent adjustments: ${before.context}\nPreview statistics: ${JSON.stringify(before.stats)}${area ? `\nTarget: selected object only. ${describePoint(spot, summarizeSelection(image, recipe, area))}` : ''}`
 
   progress({ stage: 'wait', detail: 'Identifying the scene' })
-  const plan = readRoute(await call(await inspectionPrompt(), prompt, before.jpeg))
+  const plan = readRoute(await call(await inspectionPrompt(), prompt, before.jpeg, history))
   if (!plan) return { cards: [], areas: [], note: 'The assistant could not classify that request. Try rephrasing it.' }
 
   progress({ stage: 'wait', detail: 'Consulting the photo guide' })
@@ -104,7 +109,7 @@ export async function guidedEdit({ image, recipe, area, spot, request, ask, acti
 
   progress({ stage: 'write', detail: 'Preparing a suggestion', guide })
   const proposed = parseCards(
-    await call(proposalPrompt(plan, workflow, caps), `${prompt}\nVisual goal: ${JSON.stringify(plan.focus)}`, before.jpeg),
+    await call(proposalPrompt(plan, workflow, caps), `${prompt}\nVisual goal: ${JSON.stringify(plan.focus)}`, before.jpeg, history),
     false,
   ).slice(0, 3)
 

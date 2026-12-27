@@ -188,8 +188,23 @@
 .chat-send { margin-left: auto; border-radius: 50%; }
 
 .suggestion { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 9px; overflow-wrap: anywhere; }
+.suggestion-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.suggestion-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.suggestion-badge-applied {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
 .suggestion-range { display: block; }
-.suggestion span { float: right; font-variant-numeric: tabular-nums; }
+.suggestion-range span { float: right; font-variant-numeric: tabular-nums; }
 .suggestion input { display: block; width: 100%; accent-color: var(--accent); }
 .suggestion input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .suggestion { animation: ui-rise var(--duration-base) var(--ease-out); }
